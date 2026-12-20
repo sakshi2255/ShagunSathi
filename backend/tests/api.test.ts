@@ -182,11 +182,18 @@ describe('ShagunSaathi Backend Integration & Concurrency Tests', () => {
     const denied = await callApi('GET', `/api/celebrations/${priv.data.celebration.slug}`, {
       token: guest1Token,
     });
-    assert.equal(denied.status, 403);
+    // Private event returns welcoming landing preview ONLY — zero wishlist, zero contributions, accessGranted=false
+    assert.equal(denied.status, 200);
+    assert.equal(denied.data.celebration.accessGranted, false);
+    assert.equal(denied.data.celebration.items.length, 0);
+    assert.equal(denied.data.celebration.contributions.length, 0);
+    assert.equal(denied.data.celebration.invitationToken, undefined);
+
     const hostOk = await callApi('GET', `/api/celebrations/${priv.data.celebration.slug}`, {
       token: hostToken,
     });
     assert.equal(hostOk.status, 200);
+    assert.equal(hostOk.data.celebration.accessGranted, true);
   });
 
   it('4. Atomic Duplicate Reservation Prevention under concurrent requests', async () => {
@@ -521,5 +528,210 @@ describe('ShagunSaathi Backend Integration & Concurrency Tests', () => {
     });
     assert.equal(resolved.status, 201);
     assert.equal(resolved.data.report.status, 'dismissed');
+  });
+
+  it('9. Visibility modes (public/unlisted/private) & guest-list contact privacy', async () => {
+    const unlisted = (
+      await callApi('POST', '/api/celebrations', {
+        token: hostToken,
+        body: {
+          title: 'Unlisted Family Brunch',
+          description: 'Only reachable via share link.',
+          category: 'anniversary',
+          eventDate: '2027-07-01',
+          venue: 'Terrace Cafe',
+          city: 'Mumbai',
+          visibility: 'unlisted',
+          contributionAccess: 'invited_only',
+        },
+      })
+    ).data.celebration;
+
+    const priv = (
+      await callApi('POST', '/api/celebrations', {
+        token: hostToken,
+        body: {
+          title: 'Private Royal Wedding',
+          description: 'Invited family and close friends only.',
+          category: 'wedding',
+          eventDate: '2027-08-12',
+          venue: 'Heritage Haveli',
+          city: 'Jaipur',
+          visibility: 'private',
+          contributionAccess: 'invited_only',
+        },
+      })
+    ).data.celebration;
+
+    // Neither unlisted nor private appears in public discovery list
+    const pubList = await callApi('GET', '/api/celebrations');
+    assert.equal(pubList.status, 200);
+    assert.ok(!pubList.data.celebrations.some((c: { id: string }) => c.id === unlisted.id));
+    assert.ok(!pubList.data.celebrations.some((c: { id: string }) => c.id === priv.id));
+
+    // Unlisted event IS viewable via direct slug, but invitationToken is stripped for non-host
+    const unlistedView = await callApi('GET', `/api/celebrations/${unlisted.slug}`);
+    assert.equal(unlistedView.status, 200);
+    assert.equal(unlistedView.data.celebration.accessGranted, true);
+    assert.equal(unlistedView.data.celebration.canContribute, false);
+    assert.equal(unlistedView.data.celebration.invitationToken, undefined);
+
+    // Unauthorized user CANNOT read or mutate another host's guest list
+    const unauthGuests = await callApi('GET', `/api/celebrations/${priv.id}/guests`, { token: guest1Token });
+    assert.equal(unauthGuests.status, 403);
+    const unauthAdd = await callApi('POST', `/api/celebrations/${priv.id}/guests`, {
+      token: guest1Token,
+      body: { fullName: 'Sneaky Guest', email: 'sneaky@test.local' },
+    });
+    assert.equal(unauthAdd.status, 403);
+    const unauthSettings = await callApi('PATCH', `/api/celebrations/${priv.id}/access-settings`, {
+      token: guest1Token,
+      body: { visibility: 'public' },
+    });
+    assert.equal(unauthSettings.status, 403);
+
+    // Host adds an invited guest
+    const added = await callApi('POST', `/api/celebrations/${priv.id}/guests`, {
+      token: hostToken,
+      body: {
+        fullName: 'Asha Sharma',
+        email: 'asha@family.local',
+        phone: '9876501111',
+        category: 'brides_family',
+        status: 'invited',
+        canContribute: true,
+      },
+    });
+    assert.equal(added.status, 201);
+
+    // Host adds a secret gift + goal on private celebration
+    const secretItem = (
+      await callApi('POST', `/api/celebrations/${priv.id}/items`, {
+        token: hostToken,
+        body: { name: 'Secret Dinner Set', fulfilmentMode: 'either', category: 'Kitchen & Dining' },
+      })
+    ).data.item;
+    const secretGoal = (
+      await callApi('POST', `/api/celebrations/${priv.id}/items`, {
+        token: hostToken,
+        body: { name: 'Secret Honeymoon Fund', fulfilmentMode: 'contribution', targetAmount: 10000, category: 'Experiences' },
+      })
+    ).data.item;
+
+    // Uninvited visitor CANNOT see wishlist items or guest contacts
+    const strangerView = await callApi('GET', `/api/celebrations/${priv.slug}`);
+    assert.equal(strangerView.status, 200);
+    assert.equal(strangerView.data.celebration.accessGranted, false);
+    assert.equal(strangerView.data.celebration.items.length, 0);
+    assert.equal(strangerView.data.celebration.guests, undefined);
+
+    // Uninvited visitor CANNOT reserve or contribute (403 Forbidden!)
+    const strangerReserve = await callApi('POST', `/api/celebrations/${priv.id}/items/${secretItem.id}/reserve`, {
+      token: guest2Token,
+      body: {},
+    });
+    assert.equal(strangerReserve.status, 403);
+    const strangerContrib = await callApi('POST', `/api/celebrations/${priv.id}/items/${secretGoal.id}/contributions`, {
+      token: guest2Token,
+      body: { amount: 1000 },
+    });
+    assert.equal(strangerContrib.status, 403);
+
+    // Invalid guest verification returns generic denial message (does NOT leak contacts)
+    const badVerify = await callApi('POST', `/api/celebrations/${priv.id}/guest-access`, {
+      body: { fullName: 'Asha Sharma', email: 'wrong@family.local' },
+    });
+    assert.equal(badVerify.status, 201);
+    assert.equal(badVerify.data.eligible, false);
+    assert.match(badVerify.data.message, /haven't received an invitation/i);
+
+    // Valid invited guest verifies -> gets scoped session token
+    const goodVerify = await callApi('POST', `/api/celebrations/${priv.id}/guest-access`, {
+      body: { fullName: 'Asha Sharma', phone: '+91 98765-01111' },
+    });
+    assert.equal(goodVerify.status, 201);
+    assert.equal(goodVerify.data.eligible, true);
+    const guestAccessToken = goodVerify.data.accessToken;
+    assert.ok(guestAccessToken);
+
+    // Verified guest CAN view wishlist AND reserve & contribute
+    const guestView = await callApi('GET', `/api/celebrations/${priv.slug}`, {
+      headers: { 'X-Guest-Access-Token': guestAccessToken },
+    });
+    assert.equal(guestView.data.celebration.accessGranted, true);
+    assert.equal(guestView.data.celebration.canContribute, true);
+    assert.equal(guestView.data.celebration.items.length, 2);
+
+    const guestContrib = await callApi('POST', `/api/celebrations/${priv.id}/items/${secretGoal.id}/contributions`, {
+      headers: { 'X-Guest-Access-Token': guestAccessToken },
+      body: { amount: 2500, message: 'Blessings from Asha Masi!' },
+    });
+    assert.equal(guestContrib.status, 201);
+    assert.equal(guestContrib.data.item.contributedAmount, 2500);
+
+    // Disabled contribution mode blocks even verified guests!
+    const disableRes = await callApi('PATCH', `/api/celebrations/${priv.id}/access-settings`, {
+      token: hostToken,
+      body: { contributionAccess: 'disabled' },
+    });
+    assert.equal(disableRes.status, 200);
+    const blockedWhenDisabled = await callApi(
+      'POST',
+      `/api/celebrations/${priv.id}/items/${secretGoal.id}/contributions`,
+      { headers: { 'X-Guest-Access-Token': guestAccessToken }, body: { amount: 500 } },
+    );
+    assert.equal(blockedWhenDisabled.status, 403);
+
+    // Access request -> Host approval -> Newly approved visitor can access!
+    const reqRes = await callApi('POST', `/api/celebrations/${priv.id}/access-requests`, {
+      body: {
+        fullName: 'Vikram Cousin',
+        relationship: "Groom's cousin",
+        email: 'vikram@cousin.local',
+        message: 'Please let me join!',
+      },
+    });
+    assert.equal(reqRes.status, 201);
+    assert.equal(reqRes.data.status, 'pending');
+
+    // Approve request as host
+    const approved = await callApi(
+      'POST',
+      `/api/celebrations/${priv.id}/access-requests/${reqRes.data.requestId}/approve`,
+      { token: hostToken, body: { category: 'grooms_family', canContribute: true } },
+    );
+    assert.equal(approved.status, 201);
+    assert.equal(approved.data.request.status, 'approved');
+
+    // Re-open verification -> now eligible!
+    const newlyApproved = await callApi('POST', `/api/celebrations/${priv.id}/guest-access`, {
+      body: { fullName: 'Vikram Cousin', email: 'vikram@cousin.local' },
+    });
+    assert.equal(newlyApproved.data.eligible, true);
+
+    // Second request -> Host rejection -> remains denied
+    const req2 = await callApi('POST', `/api/celebrations/${priv.id}/access-requests`, {
+      body: { fullName: 'Random Visitor', relationship: 'Unknown', email: 'rand@test.local' },
+    });
+    const rej = await callApi(
+      'POST',
+      `/api/celebrations/${priv.id}/access-requests/${req2.data.requestId}/reject`,
+      { token: hostToken, body: { reviewNote: 'Not recognized' } },
+    );
+    assert.equal(rej.status, 201);
+    assert.equal(rej.data.request.status, 'rejected');
+
+    const stillDenied = await callApi('POST', `/api/celebrations/${priv.id}/guest-access`, {
+      body: { fullName: 'Random Visitor', email: 'rand@test.local' },
+    });
+    assert.equal(stillDenied.data.eligible, false);
+
+    // Regenerating invitation token replaces old token
+    const oldToken = priv.invitationToken;
+    const regen = await callApi('POST', `/api/celebrations/${priv.id}/invitation-links/regenerate`, {
+      token: hostToken,
+    });
+    assert.equal(regen.status, 201);
+    assert.notEqual(regen.data.invitationToken, oldToken);
   });
 });

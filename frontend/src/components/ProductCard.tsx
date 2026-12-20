@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import { MapPin, RefreshCw, Sparkles, Tag } from 'lucide-react';
+import { MapPin, RefreshCw, Sparkles } from 'lucide-react';
 import type { MarketplaceListing } from '../types';
-import { CONDITION_LABELS, formatINR, resolveImageUrl } from '../utils/constants';
+import { CONDITION_LABELS, formatINR, productFallbackImage, resolveImageUrl } from '../utils/constants';
 import { Badge, Card, StatusPill } from './ui';
 
 export function ProductCard({
@@ -13,35 +13,40 @@ export function ProductCard({
   compact?: boolean;
   action?: React.ReactNode;
 }) {
-  const img = resolveImageUrl(listing.imageUrl);
+  const img = resolveImageUrl(listing.imageUrl) || productFallbackImage(listing.category, listing.title);
   const savings =
     listing.originalPrice && listing.originalPrice > listing.price
       ? Math.round(((listing.originalPrice - listing.price) / listing.originalPrice) * 100)
       : 0;
 
   return (
-    <Card hover className="overflow-hidden flex flex-col h-full">
-      <Link to={`/marketplace/${listing.id}`} className="block relative h-36 bg-gradient-to-br from-cream-200 via-mango-50 to-leaf-50 overflow-hidden">
-        {img ? (
-          <img src={img} alt={listing.title} className="h-full w-full object-cover" />
-        ) : (
-          <div className="h-full w-full flex flex-col items-center justify-center text-jamun-500/70 gap-1">
-            <Tag className="h-8 w-8" />
-            <span className="text-[11px] font-semibold uppercase tracking-wide">{listing.category}</span>
-          </div>
-        )}
+    <Card hover className="overflow-hidden flex flex-col h-full group">
+      <Link to={`/marketplace/${listing.id}`} className="block relative h-44 bg-cream-200 overflow-hidden">
+        <img
+          src={img}
+          alt={listing.title}
+          loading="lazy"
+          onError={(e) => {
+            const el = e.currentTarget;
+            if (!el.dataset.fallback) {
+              el.dataset.fallback = '1';
+              el.src = '/images/gift-hero.jpg';
+            }
+          }}
+          className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+        />
         <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1">
-          <Badge tone={listing.condition === 'brand_new' ? 'jamun' : 'leaf'} className="bg-white/95">
+          <Badge tone={listing.condition === 'brand_new' ? 'jamun' : 'leaf'} className="bg-white/95 shadow-sm">
             {CONDITION_LABELS[listing.condition]}
           </Badge>
           {listing.relistedCount > 0 && (
-            <Badge tone="mango" className="bg-white/95">
+            <Badge tone="mango" className="bg-white/95 shadow-sm">
               <RefreshCw className="h-2.5 w-2.5" /> Relisted
             </Badge>
           )}
         </div>
         {savings >= 10 && (
-          <span className="absolute bottom-2.5 right-2.5 bg-leaf-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+          <span className="absolute bottom-2.5 right-2.5 bg-leaf-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm">
             Save {savings}%
           </span>
         )}

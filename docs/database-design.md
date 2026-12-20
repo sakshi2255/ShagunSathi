@@ -24,6 +24,22 @@ Both `LocalDatabaseAdapter` (atomic mutex-serialized JSON store) and `DynamoDbAd
 | `Delivery` | `DELIVERY#<id>` | `DETAILS` | `TRAVELLER_DEL#<id>` or `REQ_DEL#<id>` / `CREATED#<ts>#<id>` | `ENTITY#DELIVERY` / `STATUS#<status>#<ts>` |
 | `Notification` | `USER#<userId>` | `NOTIF#<ts>#<id>` | — | — |
 | `Report` | `REPORT#<id>` | `DETAILS` | `ENTITY#REPORT` / `STATUS#<status>#<ts>` | — |
+| `Guest` | `EVENT#<eventId>` | `GUEST#<id>` | `EVENT_GUESTS#<eventId>` / `NAME#<lower>#<id>` | — |
+| `AccessRequest` | `EVENT#<eventId>` | `ACCESSREQ#<id>` | `EVENT_ACCESSREQ#<eventId>` / `STATUS#<status>#<ts>` | — |
+| `CelebrationAccessSession` | `EVENT#<eventId>` | `GSESSION#<tokenHash>` | — | — (TTL: 48 hours) |
+
+### Celebration Privacy Fields
+`Celebration` records now also store:
+- `visibility`: `'public' | 'unlisted' | 'private'`
+- `contributionAccess`: `'open' | 'invited_only' | 'disabled'` (independent of visibility)
+- `invitationToken`: unique base64url token (only returned to host/admin; regenerable/revocable)
+- `invitationLinkEnabled`: boolean
+- `welcomeMessage`: optional greeting shown on the private invitation gate
+
+### Privacy & Migration Notes
+- Existing celebrations created before this upgrade safely default to `contributionAccess: 'open'` and `invitationLinkEnabled: true` when read. No destructive migration is required.
+- `Guest` phone numbers and emails are strictly private to the event host and admin.
+- `CelebrationAccessSession` stores only a SHA-256 hash of the issued guest access token (never plaintext tokens) with a 48-hour TTL.
 
 ## Transaction Boundaries
 

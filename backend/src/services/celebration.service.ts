@@ -2,6 +2,8 @@ import { getAdapters } from '../adapters/index.js';
 import type {
   CelebrationCategory,
   CelebrationRecord,
+  CelebrationVisibility,
+  ContributionAccessMode,
   ContributionRecord,
   ReservationRecord,
   WishlistItemRecord,
@@ -9,6 +11,7 @@ import type {
 import { ForbiddenError, NotFoundError } from '../utils/errors.js';
 import type { AuthContext } from '../utils/http.js';
 import { newId, nowIso, roundMoney, slugify } from '../utils/id.js';
+import { generateInviteToken, getGuestMetrics, resolveGuestSession, type GuestMetrics } from './guest.service.js';
 
 export interface CelebrationSummary {
   totalItems: number;
@@ -93,7 +96,9 @@ export async function createCelebration(
     venue: string;
     city: string;
     coverImageUrl?: string;
-    visibility: 'public' | 'private';
+    visibility: CelebrationVisibility;
+    contributionAccess?: ContributionAccessMode;
+    welcomeMessage?: string;
     slug?: string;
     isDemo?: boolean;
   },
@@ -123,6 +128,10 @@ export async function createCelebration(
     city: input.city,
     coverImageUrl: input.coverImageUrl,
     visibility: input.visibility,
+    contributionAccess: input.contributionAccess || (input.visibility === 'private' ? 'invited_only' : 'open'),
+    invitationToken: generateInviteToken(),
+    invitationLinkEnabled: true,
+    welcomeMessage: input.welcomeMessage,
     slug,
     status: 'active',
     isDemo: input.isDemo,
@@ -134,13 +143,14 @@ export async function createCelebration(
   return record;
 }
 
+/** Public list strips invitationToken and strictly returns only `public` events unless querying own hostId */
 export async function listCelebrations(filters: {
   category?: string;
   search?: string;
   hostId?: string;
   includeArchived?: boolean;
   viewer?: AuthContext | null;
-}): Promise<Array<CelebrationRecord & { summary: CelebrationSummary }>> {
+}): Promise<Array<Omit<CelebrationRecord, 'invitationToken'> & { invitationToken?: string; summary: CelebrationSummary; guestMetrics?: GuestMetrics }>> {
   const { db } = getAdapters();
   const all = await db.scanByEntity<CelebrationRecord>('Celebration');
   const q = filters.search?.trim().toLowerCase();
@@ -149,11 +159,9 @@ export async function listCelebrations(filters: {
     if (!filters.includeArchived && ev.status === 'archived') return false;
     if (filters.hostId) {
       if (ev.hostId !== filters.hostId) return false;
-    } else if (ev.visibility === 'private') {
-      const isOwnerOrAdmin =
-        filters.viewer &&
-        (filters.viewer.userId === ev.hostId || filters.viewer.roles.includes('admin'));
-      if (!isOwnerOrAdmin) return false;
+    } else if (ev.visibility !== 'public') {
+      // Unlisted & Private celebrations NEVER appear in public browsing or search!
+      return false;
     }
     if (filters.category && filters.category !== 'all' && ev.category !== filters.category) return false;
     if (q) {
@@ -166,19 +174,36 @@ export async function listCelebrations(filters: {
   filtered.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   return Promise.all(
-    filtered.map(async (ev) => ({
-      ...ev,
-      summary: await computeCelebrationSummary(ev.id),
-    })),
+    filtered.map(async (ev) => {
+      const isHostOrAdmin = Boolean(
+        filters.viewer && (filters.viewer.userId === ev.hostId || filters.viewer.roles.includes('admin')),
+      );
+      const safeEv = isHostOrAdmin ? ev : { ...ev, invitationToken: undefined };
+      return {
+        ...safeEv,
+        contributionAccess: ev.contributionAccess || 'open',
+        invitationLinkEnabled: ev.invitationLinkEnabled ?? true,
+        summary: await computeCelebrationSummary(ev.id),
+        ...(isHostOrAdmin ? { guestMetrics: await getGuestMetrics(ev.id) } : {}),
+      };
+    }),
   );
 }
 
 export async function getCelebrationByIdOrSlug(
   idOrSlug: string,
   viewer?: AuthContext | null,
+  guestAccessToken?: string,
+  inviteToken?: string,
 ): Promise<
-  CelebrationRecord & {
-    summary: CelebrationSummary;
+  (Omit<CelebrationRecord, 'invitationToken'> & { invitationToken?: string }) & {
+    accessGranted: boolean;
+    accessRole: 'host' | 'admin' | 'guest' | 'visitor' | 'restricted';
+    canContribute: boolean;
+    requiresInvitation: boolean;
+    guestSession?: { id: string; fullName: string; category: string; status: string; canContribute: boolean };
+    summary?: CelebrationSummary;
+    guestMetrics?: GuestMetrics;
     items: WishlistItemRecord[];
     contributions: ContributionRecord[];
   }
@@ -195,11 +220,71 @@ export async function getCelebrationByIdOrSlug(
   }
   if (!ev) throw new NotFoundError('Celebration not found.');
 
-  if (ev.visibility === 'private') {
-    const isAllowed = viewer && (viewer.userId === ev.hostId || viewer.roles.includes('admin'));
-    if (!isAllowed) {
-      throw new ForbiddenError('This celebration is private. Please ask the host for access.');
-    }
+  const contributionAccess: ContributionAccessMode = ev.contributionAccess || 'open';
+  const invitationLinkEnabled = ev.invitationLinkEnabled ?? true;
+
+  const isHost = Boolean(viewer && viewer.userId === ev.hostId);
+  const isAdmin = Boolean(viewer && viewer.roles.includes('admin'));
+  const guestSessionData = await resolveGuestSession(ev.id, guestAccessToken);
+
+  const validInviteToken = Boolean(inviteToken && ev.invitationToken && inviteToken === ev.invitationToken && invitationLinkEnabled);
+
+  // Determine whether protected celebration details (wishlist, contributions) may be viewed
+  let canViewProtected = false;
+  let accessRole: 'host' | 'admin' | 'guest' | 'visitor' | 'restricted' = 'restricted';
+
+  if (isAdmin) {
+    canViewProtected = true;
+    accessRole = 'admin';
+  } else if (isHost) {
+    canViewProtected = true;
+    accessRole = 'host';
+  } else if (guestSessionData) {
+    canViewProtected = true;
+    accessRole = 'guest';
+  } else if (ev.visibility === 'public' || ev.visibility === 'unlisted') {
+    // Public and unlisted allow viewing wishlist; contributions are separately controlled by contributionAccess
+    canViewProtected = true;
+    accessRole = 'visitor';
+  } else {
+    // Private celebration — strictly NO protected wishlist/contribution data without host/admin/verified guest session!
+    canViewProtected = false;
+    accessRole = 'restricted';
+  }
+
+  // Determine contribution permission independently of visibility
+  let canContribute = false;
+  if (contributionAccess === 'disabled') {
+    canContribute = false;
+  } else if (isHost || isAdmin) {
+    canContribute = true;
+  } else if (contributionAccess === 'open') {
+    canContribute = canViewProtected;
+  } else if (contributionAccess === 'invited_only') {
+    canContribute = Boolean(guestSessionData && guestSessionData.guest.canContribute);
+  }
+
+  const safeEv: Omit<CelebrationRecord, 'invitationToken'> & { invitationToken?: string } = {
+    ...ev,
+    contributionAccess,
+    invitationLinkEnabled,
+    invitationToken: isHost || isAdmin ? ev.invitationToken : undefined,
+  };
+
+  if (!canViewProtected) {
+    // Return welcoming landing metadata ONLY — zero wishlist items, zero contributions, zero guest list!
+    return {
+      ...safeEv,
+      description: ev.welcomeMessage || `You've been invited to ${ev.title}. Please verify your invitation to view the celebration details and wishlist.`,
+      venue: ev.city,
+      accessGranted: false,
+      accessRole: 'restricted',
+      canContribute: false,
+      requiresInvitation: true,
+      items: [],
+      contributions: [],
+      ...(validInviteToken ? {} : {}),
+    };
   }
 
   const items = await db.query<WishlistItemRecord>({
@@ -208,6 +293,7 @@ export async function getCelebrationByIdOrSlug(
   });
   items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
+  // Only show full contributor feed to host/admin/verified guest; public visitors see aggregate summary + sanitized contributions
   const allContributions = await db.query<ContributionRecord>({
     indexName: 'GSI2',
     pk: 'ENTITY#CONTRIBUTION',
@@ -216,15 +302,28 @@ export async function getCelebrationByIdOrSlug(
   });
 
   const summary = await computeCelebrationSummary(ev.id);
-
-  // Also ensure reservation records exist cleanly for summary accuracy
+  const guestMetrics = isHost || isAdmin ? await getGuestMetrics(ev.id) : undefined;
   void (0 as unknown as ReservationRecord);
 
   return {
-    ...ev,
+    ...safeEv,
+    accessGranted: true,
+    accessRole,
+    canContribute,
+    requiresInvitation: ev.visibility === 'private' || contributionAccess === 'invited_only',
+    guestSession: guestSessionData
+      ? {
+          id: guestSessionData.guest.id,
+          fullName: guestSessionData.guest.fullName,
+          category: guestSessionData.guest.category,
+          status: guestSessionData.guest.status,
+          canContribute: guestSessionData.guest.canContribute,
+        }
+      : undefined,
     summary,
+    guestMetrics,
     items,
-    contributions: allContributions,
+    contributions: isHost || isAdmin || guestSessionData || ev.visibility === 'public' ? allContributions : [],
   };
 }
 
@@ -240,7 +339,10 @@ export async function updateCelebration(
     venue: string;
     city: string;
     coverImageUrl: string;
-    visibility: 'public' | 'private';
+    visibility: CelebrationVisibility;
+    contributionAccess: ContributionAccessMode;
+    invitationLinkEnabled: boolean;
+    welcomeMessage: string;
     slug: string;
     status: 'active' | 'completed' | 'archived';
   }>,

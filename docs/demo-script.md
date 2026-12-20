@@ -7,19 +7,16 @@
 - Say: *"Every wedding, birthday, Diwali, or housewarming creates duplicate gifts and unused decorations that gather dust. ShagunSaathi connects the entire celebration lifecycle — wishlist planning, duplicate-free reservations, pre-owned marketplace fulfilment, and community-powered delivery."*
 - Point out the live platform counters pulled directly from persistent storage.
 
-## 0:20 – 0:45 | Create a Celebration & Wishlist
-- Sign in using the one-click **Host** demo account (`host@shagunsaathi.demo`).
-- Click **New Celebration** → create a Diwali or Housewarming event with a custom share link slug.
-- Open the celebration page → click **Add Wish** → add a *"Brass Urli & Diya Set"* (Pre-owned Preferred) and a group contribution goal.
+## 0:20 – 0:50 | Private Wedding Invitation & Guest Approval
+- Sign in using **Host** (`host@shagunsaathi.demo`) and open **Neha & Vikram Wedding Utsav** (`Private · Invited Guests Only`).
+- Show the Host Studio tabs: **Guest List** (private contacts, accessed count, CSV export), **Access Requests** (pending request from Priya Nair), and **Share & Privacy** (independent Visibility `Public/Unlisted/Private` and Contribution Access `Open/Invited Only/Disabled`).
+- Open the private wedding link in an incognito/guest view → show the mobile-friendly *"Welcome to Neha & Vikram Wedding Utsav!"* gate with zero leaked wishlist or guest info.
+- Enter an uninvited contact → show *"Looks like you haven't received an invitation yet."* → submit **Request Invitation**.
+- Switch back to Host → click **Approve** on the pending request → verify the newly approved guest can now access the wishlist and reserve/contribute!
 
-## 0:45 – 1:10 | Guest Reserves a Requirement
-- Copy the public share link.
-- Switch to **Guest** demo account (`guest@shagunsaathi.demo`).
-- Open the celebration page → click **Reserve Gift** on the item → confirm atomic lock.
-
-## 1:10 – 1:30 | Duplicate Reservation Prevention
-- Open a second browser tab or switch to another account.
-- Show that the item is already locked as **Reserved by Rohan Kulkarni** — and demonstrate our automated concurrency test (`npm test`) proving simultaneous `Promise.all` requests return strictly `[201, 409]`.
+## 0:50 – 1:25 | Atomic Reservation & Duplicate Prevention
+- Demonstrate reserving a gift and show our automated concurrency test (`npm test`) proving simultaneous `Promise.all` requests return strictly `[201, 409]`.
+- Demonstrate `disabled` contribution mode returning HTTP `403`.
 
 ## 1:30 – 1:55 | Pre-Owned Marketplace Fulfilment
 - Navigate to **Marketplace** → filter by condition `Like New` / `Gently Used`.

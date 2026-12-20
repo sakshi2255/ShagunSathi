@@ -50,7 +50,7 @@ export function buildCorsHeaders(origin?: string, allowedOrigins: string[] = [])
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key,X-Guest-Access-Token',
     'Access-Control-Allow-Credentials': 'true',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',

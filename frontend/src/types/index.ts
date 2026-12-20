@@ -45,6 +45,61 @@ export interface CelebrationSummary {
   completionPercent: number;
 }
 
+export type CelebrationVisibility = 'public' | 'unlisted' | 'private';
+export type ContributionAccessMode = 'open' | 'invited_only' | 'disabled';
+export type GuestCategory =
+  | 'brides_family'
+  | 'grooms_family'
+  | 'friends'
+  | 'relatives'
+  | 'colleagues'
+  | 'other';
+export type GuestStatus = 'invited' | 'accepted' | 'pending' | 'access_requested' | 'approved' | 'rejected';
+
+export interface GuestMetrics {
+  totalInvited: number;
+  accessedCount: number;
+  pendingInvitations: number;
+  approvedGuests: number;
+  pendingAccessRequests: number;
+  rejectedCount: number;
+  contributedGuestCount: number;
+}
+
+export interface GuestRecord {
+  id: string;
+  eventId: string;
+  fullName: string;
+  email?: string;
+  phone?: string;
+  category: GuestCategory;
+  status: GuestStatus;
+  canContribute: boolean;
+  notes?: string;
+  hasAccessed: boolean;
+  lastAccessedAt?: string;
+  accessCount: number;
+  contributionCount: number;
+  contributedTotal: number;
+  reservationCount: number;
+  createdAt: string;
+}
+
+export interface AccessRequestRecord {
+  id: string;
+  eventId: string;
+  fullName: string;
+  relationship: string;
+  email?: string;
+  phone?: string;
+  message?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedAt?: string;
+  reviewNote?: string;
+  guestId?: string;
+  createdAt: string;
+}
+
 export interface Celebration {
   id: string;
   hostId: string;
@@ -57,13 +112,23 @@ export interface Celebration {
   venue: string;
   city: string;
   coverImageUrl?: string;
-  visibility: 'public' | 'private';
+  visibility: CelebrationVisibility;
+  contributionAccess: ContributionAccessMode;
+  invitationToken?: string;
+  invitationLinkEnabled: boolean;
+  welcomeMessage?: string;
   slug: string;
   status: 'active' | 'completed' | 'archived';
   isDemo?: boolean;
   createdAt: string;
   updatedAt: string;
+  accessGranted?: boolean;
+  accessRole?: 'host' | 'admin' | 'guest' | 'visitor' | 'restricted';
+  canContribute?: boolean;
+  requiresInvitation?: boolean;
+  guestSession?: { id: string; fullName: string; category: string; status: string; canContribute: boolean };
   summary?: CelebrationSummary;
+  guestMetrics?: GuestMetrics;
   items?: WishlistItem[];
   contributions?: Contribution[];
 }

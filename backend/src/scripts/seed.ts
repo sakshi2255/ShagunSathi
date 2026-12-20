@@ -4,6 +4,7 @@ import { getAdapters, resetAdapters } from '../adapters/index.js';
 import { getConfig } from '../config/env.js';
 import * as celebrationService from '../services/celebration.service.js';
 import * as deliveryService from '../services/delivery.service.js';
+import * as guestService from '../services/guest.service.js';
 import * as marketplaceService from '../services/marketplace.service.js';
 import * as notificationService from '../services/notification.service.js';
 import * as wishlistService from '../services/wishlist.service.js';
@@ -119,7 +120,7 @@ async function seed() {
 
   const asAuth = (u: UserRecord) => ({ userId: u.id, email: u.email, name: u.name, roles: u.roles });
 
-  // Celebrations across diverse categories
+  // Celebrations across diverse categories & visibility modes
   const housewarming = await celebrationService.createCelebration(asAuth(host), {
     title: 'Sharma Housewarming — Griha Pravesh',
     description:
@@ -129,7 +130,9 @@ async function seed() {
     eventTime: '11:00',
     venue: 'Gulmohar Greens, Kothrud',
     city: 'Pune',
+    coverImageUrl: '/images/celebration-housewarming.jpg',
     visibility: 'public',
+    contributionAccess: 'open',
     slug: 'sharma-griha-pravesh',
     isDemo: true,
   });
@@ -143,7 +146,9 @@ async function seed() {
     eventTime: '18:30',
     venue: 'Lotus Courtyard Clubhouse',
     city: 'Mumbai',
+    coverImageUrl: '/images/celebration-diwali.jpg',
     visibility: 'public',
+    contributionAccess: 'open',
     slug: 'eco-diwali-milan-2026',
     isDemo: true,
   });
@@ -157,12 +162,14 @@ async function seed() {
     eventTime: '10:30',
     venue: 'Empress Garden Pavilion',
     city: 'Pune',
+    coverImageUrl: '/images/celebration-birthday.jpg',
     visibility: 'public',
+    contributionAccess: 'open',
     slug: 'aarav-first-birthday',
     isDemo: true,
   });
 
-  const wedding = await celebrationService.createCelebration(asAuth(seller), {
+  const wedding = await celebrationService.createCelebration(asAuth(host), {
     title: 'Neha & Vikram Wedding Utsav',
     description:
       'Join us for sangeet, pheras, and heartfelt blessings. No duplicate mixer-grinders please — pick from our curated wishlist or honeymoon goal!',
@@ -171,12 +178,81 @@ async function seed() {
     eventTime: '17:00',
     venue: 'Rajasthani Haveli Lawns',
     city: 'Jaipur',
-    visibility: 'public',
+    coverImageUrl: '/images/celebration-wedding.jpg',
+    visibility: 'private',
+    contributionAccess: 'invited_only',
+    welcomeMessage: 'Warm welcome from the Sharma & Kapoor families! Please verify your invitation to view our private wedding wishlist.',
     slug: 'neha-vikram-wedding',
     isDemo: true,
   });
 
-  // Marketplace Listings (new & pre-owned)
+  // Unlisted celebration (share link only)
+  const christmas = await celebrationService.createCelebration(asAuth(host), {
+    title: 'Cozy Christmas Eve Exchange',
+    description: 'Link-only family gathering with pre-loved gifts, books, and homemade cookies.',
+    category: 'christmas',
+    eventDate: futureDate(4),
+    eventTime: '19:00',
+    venue: 'Terrace Studio, Baner',
+    city: 'Pune',
+    coverImageUrl: '/images/celebration-christmas.jpg',
+    visibility: 'unlisted',
+    contributionAccess: 'invited_only',
+    slug: 'cozy-christmas-eve',
+    isDemo: true,
+  });
+
+  // Seed private guest list & a pending access request on the Private Wedding
+  await guestService.addGuest(asAuth(host), wedding.id, {
+    fullName: 'Rohan Kulkarni',
+    email: 'guest@shagunsaathi.demo',
+    phone: '9876543210',
+    category: 'friends',
+    status: 'invited',
+    canContribute: true,
+    notes: 'College best friend',
+    isDemo: true,
+  });
+  await guestService.addGuest(asAuth(host), wedding.id, {
+    fullName: 'Meera Patel',
+    email: 'seller@shagunsaathi.demo',
+    phone: '9876543211',
+    category: 'brides_family',
+    status: 'approved',
+    canContribute: true,
+    notes: "Bride's aunt",
+    isDemo: true,
+  });
+  await guestService.addGuest(asAuth(host), wedding.id, {
+    fullName: 'Kabir Verma',
+    email: 'traveller@shagunsaathi.demo',
+    phone: '9876543212',
+    category: 'grooms_family',
+    status: 'invited',
+    canContribute: true,
+    notes: "Groom's cousin",
+    isDemo: true,
+  });
+  await guestService.createAccessRequest(wedding.id, {
+    fullName: 'Priya Nair',
+    relationship: "Bride's college roommate",
+    email: 'priya.nair@example.demo',
+    phone: '9876599999',
+    message: 'So excited for you both! Could you please approve my invitation?',
+  });
+
+  // Seed wishlist item on unlisted Christmas event
+  await wishlistService.addWishlistItem(asAuth(host), christmas.id, {
+    name: 'Eco-wrapped Storybooks Bundle',
+    description: 'Pre-loved fiction or holiday picture books for the gift exchange.',
+    category: 'Books & Games',
+    priority: 'medium',
+    quantity: 2,
+    fulfilmentMode: 'pre_owned',
+    isDemo: true,
+  });
+
+  // Marketplace Listings (new & pre-owned with real local product photographs)
   const brassDiyaListing = await marketplaceService.createListing(asAuth(seller), {
     title: 'Vintage Brass Urli & Diya Set (7 pcs)',
     description:
@@ -186,6 +262,7 @@ async function seed() {
     originalPrice: 3600,
     condition: 'like_new',
     location: 'Mumbai',
+    imageUrl: '/images/product-brass-urli.jpg',
     tags: ['brass', 'urli', 'diya', 'diwali', 'puja', 'housewarming'],
     sourceEventId: wedding.id,
     isDemo: true,
@@ -200,6 +277,7 @@ async function seed() {
     originalPrice: 4100,
     condition: 'gently_used',
     location: 'Pune',
+    imageUrl: '/images/product-copper-bowls.jpg',
     tags: ['copper', 'kitchen', 'serving', 'dining', 'bowls'],
     isDemo: true,
   });
@@ -213,6 +291,7 @@ async function seed() {
     originalPrice: 1200,
     condition: 'like_new',
     location: 'Mumbai',
+    imageUrl: '/images/product-fairy-lights.jpg',
     tags: ['lights', 'fairy', 'lantern', 'diwali', 'decor'],
     isDemo: true,
   });
@@ -226,6 +305,7 @@ async function seed() {
     originalPrice: 1999,
     condition: 'gently_used',
     location: 'Pune',
+    imageUrl: '/images/product-wooden-blocks.jpg',
     tags: ['wooden', 'toys', 'blocks', 'birthday', 'kids'],
     isDemo: true,
   });
@@ -239,6 +319,7 @@ async function seed() {
     originalPrice: 2400,
     condition: 'brand_new',
     location: 'Bengaluru',
+    imageUrl: '/images/product-filter-coffee.jpg',
     tags: ['coffee', 'brass', 'kitchen', 'tumbler'],
     isDemo: true,
   });
@@ -252,6 +333,7 @@ async function seed() {
     originalPrice: 2300,
     condition: 'gently_used',
     location: 'Jaipur',
+    imageUrl: '/images/product-marigold-toran.jpg',
     tags: ['toran', 'marigold', 'diwali', 'wedding', 'decor'],
     isDemo: true,
   });
@@ -339,7 +421,7 @@ async function seed() {
   });
 
   // Wedding wishlist
-  await wishlistService.addWishlistItem(asAuth(seller), wedding.id, {
+  await wishlistService.addWishlistItem(asAuth(host), wedding.id, {
     name: 'Coorg Honeymoon Homestay Fund',
     description: 'Instead of duplicate gifts, help us sip coffee in the misty hills!',
     category: 'Experiences',
@@ -350,7 +432,7 @@ async function seed() {
     isDemo: true,
   });
 
-  await wishlistService.addWishlistItem(asAuth(seller), wedding.id, {
+  await wishlistService.addWishlistItem(asAuth(host), wedding.id, {
     name: 'Brass Coffee Tumbler Set',
     description: 'Traditional brass tumblers for morning filter kaapi.',
     category: 'Kitchen & Dining',

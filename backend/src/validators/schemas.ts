@@ -53,6 +53,25 @@ export const celebrationCategorySchema = z.enum([
   'other',
 ]);
 
+export const celebrationVisibilitySchema = z.enum(['public', 'unlisted', 'private']);
+export const contributionAccessSchema = z.enum(['open', 'invited_only', 'disabled']);
+export const guestCategorySchema = z.enum([
+  'brides_family',
+  'grooms_family',
+  'friends',
+  'relatives',
+  'colleagues',
+  'other',
+]);
+export const guestStatusSchema = z.enum([
+  'invited',
+  'accepted',
+  'pending',
+  'access_requested',
+  'approved',
+  'rejected',
+]);
+
 export const createCelebrationSchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters').max(120),
   description: z.string().trim().min(5, 'Please add a short description').max(1200),
@@ -62,12 +81,80 @@ export const createCelebrationSchema = z.object({
   venue: z.string().trim().min(2, 'Venue is required').max(160),
   city: z.string().trim().min(2, 'City is required').max(80),
   coverImageUrl: z.string().trim().max(500).optional(),
-  visibility: z.enum(['public', 'private']).default('public'),
+  visibility: celebrationVisibilitySchema.default('public'),
+  contributionAccess: contributionAccessSchema.default('open'),
+  welcomeMessage: z.string().trim().max(400).optional(),
   slug: z.string().trim().max(64).optional(),
 });
 
 export const updateCelebrationSchema = createCelebrationSchema.partial().extend({
   status: z.enum(['active', 'completed', 'archived']).optional(),
+  invitationLinkEnabled: z.boolean().optional(),
+});
+
+export const updateAccessSettingsSchema = z.object({
+  visibility: celebrationVisibilitySchema.optional(),
+  contributionAccess: contributionAccessSchema.optional(),
+  invitationLinkEnabled: z.boolean().optional(),
+  welcomeMessage: z.string().trim().max(400).optional(),
+});
+
+export const createGuestSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Guest name must be at least 2 characters').max(100),
+    email: z.string().trim().email('Invalid email address').max(120).optional().or(z.literal('')),
+    phone: z.string().trim().min(7, 'Phone number looks too short').max(24).optional().or(z.literal('')),
+    category: guestCategorySchema.default('friends'),
+    status: guestStatusSchema.default('invited'),
+    canContribute: z.boolean().default(true),
+    notes: z.string().trim().max(400).optional(),
+  })
+  .refine((d) => Boolean(d.email || d.phone), {
+    message: 'Provide at least an email address or phone number for invitation verification.',
+  });
+
+export const bulkCreateGuestsSchema = z.object({
+  guests: z.array(createGuestSchema).min(1).max(200),
+});
+
+export const updateGuestSchema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  email: z.string().trim().email().max(120).optional().or(z.literal('')),
+  phone: z.string().trim().min(7).max(24).optional().or(z.literal('')),
+  category: guestCategorySchema.optional(),
+  status: guestStatusSchema.optional(),
+  canContribute: z.boolean().optional(),
+  notes: z.string().trim().max(400).optional(),
+});
+
+export const guestIdentifySchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Please enter your full name').max(100),
+    email: z.string().trim().email('Enter a valid email address').max(120).optional().or(z.literal('')),
+    phone: z.string().trim().min(7, 'Enter a valid phone number').max(24).optional().or(z.literal('')),
+    inviteToken: z.string().trim().max(120).optional(),
+    demoConfirm: z.boolean().optional(),
+  })
+  .refine((d) => Boolean(d.email || d.phone), {
+    message: 'Please provide your email address or phone number.',
+  });
+
+export const createAccessRequestSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Please enter your full name').max(100),
+    relationship: z.string().trim().min(2, 'Please mention your relationship with the host/couple').max(100),
+    email: z.string().trim().email('Enter a valid email address').max(120).optional().or(z.literal('')),
+    phone: z.string().trim().min(7, 'Enter a valid phone number').max(24).optional().or(z.literal('')),
+    message: z.string().trim().max(400).optional(),
+  })
+  .refine((d) => Boolean(d.email || d.phone), {
+    message: 'Please provide an email address or phone number so the host can verify you.',
+  });
+
+export const reviewAccessRequestSchema = z.object({
+  category: guestCategorySchema.optional(),
+  canContribute: z.boolean().optional(),
+  reviewNote: z.string().trim().max(300).optional(),
 });
 
 export const createWishlistItemSchema = z.object({

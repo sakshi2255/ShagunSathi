@@ -7,6 +7,7 @@ import * as adminService from '../services/admin.service.js';
 import * as authService from '../services/auth.service.js';
 import * as celebrationService from '../services/celebration.service.js';
 import * as deliveryService from '../services/delivery.service.js';
+import * as guestService from '../services/guest.service.js';
 import * as marketplaceService from '../services/marketplace.service.js';
 import * as notificationService from '../services/notification.service.js';
 import * as wishlistService from '../services/wishlist.service.js';
@@ -23,19 +24,26 @@ import {
 } from '../utils/http.js';
 import { newId, safeJsonParse } from '../utils/id.js';
 import {
+  bulkCreateGuestsSchema,
+  createAccessRequestSchema,
   createCelebrationSchema,
   createContributionSchema,
   createDeliverySchema,
+  createGuestSchema,
   createListingSchema,
   createReportSchema,
   createRouteSchema,
   createWishlistItemSchema,
+  guestIdentifySchema,
   loginSchema,
   otpConfirmSchema,
   registerSchema,
   reserveItemSchema,
   resolveReportSchema,
+  reviewAccessRequestSchema,
+  updateAccessSettingsSchema,
   updateCelebrationSchema,
+  updateGuestSchema,
   updateListingSchema,
   updateProfileSchema,
   updateWishlistItemSchema,
@@ -219,11 +227,179 @@ const routes: RouteDef[] = [
     method: 'GET',
     pattern: '/api/celebrations/:idOrSlug',
     handle: async (req) => {
+      const guestToken = req.headers['x-guest-access-token'];
       const celebration = await celebrationService.getCelebrationByIdOrSlug(
         req.params.idOrSlug,
         req.auth,
+        guestToken,
+        req.query.invite,
       );
       return { celebration };
+    },
+  },
+  // Privacy & Invitation Settings
+  {
+    method: 'PATCH',
+    pattern: '/api/celebrations/:eventId/access-settings',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      const body = validate(updateAccessSettingsSchema, req.body);
+      const celebration = await guestService.updateAccessSettings(auth, req.params.eventId, body);
+      return { celebration };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/api/celebrations/:eventId/invitation-links/regenerate',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      return guestService.regenerateInvitationLink(auth, req.params.eventId);
+    },
+  },
+  // Guest Management (Host/Admin only — never publicly exposed)
+  {
+    method: 'GET',
+    pattern: '/api/celebrations/:eventId/guests',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      return guestService.listGuests(auth, req.params.eventId, {
+        search: req.query.search,
+        status: req.query.status,
+        category: req.query.category,
+      });
+    },
+  },
+  {
+    method: 'GET',
+    pattern: '/api/celebrations/:eventId/guests/export',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      const csv = await guestService.exportGuestsCsv(auth, req.params.eventId);
+      return {
+        statusCode: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="guests-${req.params.eventId}.csv"`,
+        },
+        body: csv,
+      };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/api/celebrations/:eventId/guests',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      const body = validate(createGuestSchema, req.body);
+      const guest = await guestService.addGuest(auth, req.params.eventId, body);
+      return { guest };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/api/celebrations/:eventId/guests/bulk',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      const body = validate(bulkCreateGuestsSchema, req.body);
+      return guestService.bulkAddGuests(auth, req.params.eventId, body.guests);
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: '/api/celebrations/:eventId/guests/:guestId',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      const body = validate(updateGuestSchema, req.body);
+      const guest = await guestService.updateGuest(
+        auth,
+        req.params.eventId,
+        req.params.guestId,
+        body,
+      );
+      return { guest };
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: '/api/celebrations/:eventId/guests/:guestId',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      await guestService.removeGuest(auth, req.params.eventId, req.params.guestId);
+      return { deleted: true };
+    },
+  },
+  // Guest Invitation Verification Flow (local demo verification)
+  {
+    method: 'POST',
+    pattern: '/api/celebrations/:eventId/guest-access',
+    handle: async (req) => {
+      checkRateLimit(`guest-access:${req.sourceIp}:${req.params.eventId}`);
+      const body = validate(guestIdentifySchema, req.body);
+      return guestService.verifyGuestAccess(req.params.eventId, body);
+    },
+  },
+  {
+    method: 'GET',
+    pattern: '/api/celebrations/:eventId/guest-access/me',
+    handle: async (req) => {
+      const token = req.headers['x-guest-access-token'];
+      const resolved = await guestService.resolveGuestSession(req.params.eventId, token);
+      if (!resolved) {
+        return { verified: false, guest: null };
+      }
+      return {
+        verified: true,
+        guest: {
+          id: resolved.guest.id,
+          fullName: resolved.guest.fullName,
+          category: resolved.guest.category,
+          status: resolved.guest.status,
+          canContribute: resolved.guest.canContribute,
+        },
+      };
+    },
+  },
+  // Access Requests (rate-limited)
+  {
+    method: 'POST',
+    pattern: '/api/celebrations/:eventId/access-requests',
+    handle: async (req) => {
+      checkRateLimit(`access-req:${req.sourceIp}:${req.params.eventId}`);
+      const body = validate(createAccessRequestSchema, req.body);
+      return guestService.createAccessRequest(req.params.eventId, body);
+    },
+  },
+  {
+    method: 'GET',
+    pattern: '/api/celebrations/:eventId/access-requests',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      const requests = await guestService.listAccessRequests(auth, req.params.eventId);
+      return { requests };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/api/celebrations/:eventId/access-requests/:requestId/approve',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      const body = validate(reviewAccessRequestSchema, req.body ?? {});
+      return guestService.approveAccessRequest(auth, req.params.eventId, req.params.requestId, body);
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/api/celebrations/:eventId/access-requests/:requestId/reject',
+    handle: async (req) => {
+      const auth = requireAuth(req.auth);
+      const body = validate(reviewAccessRequestSchema, req.body ?? {});
+      const request = await guestService.rejectAccessRequest(
+        auth,
+        req.params.eventId,
+        req.params.requestId,
+        body.reviewNote,
+      );
+      return { request };
     },
   },
   {
@@ -307,9 +483,12 @@ const routes: RouteDef[] = [
     method: 'POST',
     pattern: '/api/celebrations/:eventId/items/:itemId/reserve',
     handle: async (req) => {
-      const auth = requireAuth(req.auth);
       const body = validate(reserveItemSchema, req.body ?? {});
-      return wishlistService.reserveWishlistItem(auth, req.params.eventId, req.params.itemId, body);
+      const guestToken = req.headers['x-guest-access-token'];
+      return wishlistService.reserveWishlistItem(req.auth, req.params.eventId, req.params.itemId, {
+        ...body,
+        guestAccessToken: guestToken,
+      });
     },
   },
   {
@@ -337,12 +516,13 @@ const routes: RouteDef[] = [
     method: 'POST',
     pattern: '/api/celebrations/:eventId/items/:itemId/contributions',
     handle: async (req) => {
-      const auth = requireAuth(req.auth);
       const body = validate(createContributionSchema, req.body);
       const headerIdem = req.headers['idempotency-key'];
-      return wishlistService.createContribution(auth, req.params.eventId, req.params.itemId, {
+      const guestToken = req.headers['x-guest-access-token'];
+      return wishlistService.createContribution(req.auth, req.params.eventId, req.params.itemId, {
         ...body,
         idempotencyKey: body.idempotencyKey || headerIdem,
+        guestAccessToken: guestToken,
       });
     },
   },

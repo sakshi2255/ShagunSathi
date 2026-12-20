@@ -52,6 +52,17 @@ export interface UserRecord extends BaseRecord {
 
 export type PublicUser = Omit<UserRecord, 'PK' | 'SK' | 'GSI1PK' | 'GSI1SK' | 'GSI2PK' | 'GSI2SK' | 'passwordHash' | 'entityType' | 'ttl'>;
 
+export type CelebrationVisibility = 'public' | 'unlisted' | 'private';
+export type ContributionAccessMode = 'open' | 'invited_only' | 'disabled';
+export type GuestCategory =
+  | 'brides_family'
+  | 'grooms_family'
+  | 'friends'
+  | 'relatives'
+  | 'colleagues'
+  | 'other';
+export type GuestStatus = 'invited' | 'accepted' | 'pending' | 'access_requested' | 'approved' | 'rejected';
+
 export interface CelebrationRecord extends BaseRecord {
   entityType: 'Celebration';
   id: string;
@@ -65,10 +76,64 @@ export interface CelebrationRecord extends BaseRecord {
   venue: string;
   city: string;
   coverImageUrl?: string;
-  visibility: 'public' | 'private';
+  visibility: CelebrationVisibility;
+  contributionAccess: ContributionAccessMode;
+  invitationToken?: string;
+  invitationLinkEnabled: boolean;
+  welcomeMessage?: string;
   slug: string;
   status: 'active' | 'completed' | 'archived';
   isDemo?: boolean;
+}
+
+export interface GuestRecord extends BaseRecord {
+  entityType: 'Guest';
+  id: string;
+  eventId: string;
+  fullName: string;
+  email?: string;
+  phone?: string;
+  category: GuestCategory;
+  status: GuestStatus;
+  canContribute: boolean;
+  notes?: string;
+  hasAccessed: boolean;
+  lastAccessedAt?: string;
+  accessCount: number;
+  contributionCount: number;
+  contributedTotal: number;
+  reservationCount: number;
+  isDemo?: boolean;
+}
+
+export interface AccessRequestRecord extends BaseRecord {
+  entityType: 'AccessRequest';
+  id: string;
+  eventId: string;
+  fullName: string;
+  relationship: string;
+  email?: string;
+  phone?: string;
+  message?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  guestId?: string;
+  isDemo?: boolean;
+}
+
+export interface CelebrationAccessSessionRecord extends BaseRecord {
+  entityType: 'CelebrationAccessSession';
+  tokenHash: string;
+  eventId: string;
+  guestId: string;
+  guestName: string;
+  guestEmail?: string;
+  guestPhone?: string;
+  canContribute: boolean;
+  verificationMode: 'local_demo_verified';
+  expiresAt: string;
 }
 
 export interface WishlistItemRecord extends BaseRecord {
@@ -214,7 +279,10 @@ export interface NotificationRecord extends BaseRecord {
     | 'delivery_accepted'
     | 'delivery_picked_up'
     | 'delivery_completed'
-    | 'report_updated';
+    | 'report_updated'
+    | 'access_requested'
+    | 'access_approved'
+    | 'access_rejected';
   title: string;
   message: string;
   link?: string;

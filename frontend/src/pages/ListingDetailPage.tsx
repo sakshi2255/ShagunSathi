@@ -16,7 +16,7 @@ import { apiRequest } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import type { MarketplaceListing } from '../types';
-import { CONDITION_LABELS, formatDate, formatINR, resolveImageUrl } from '../utils/constants';
+import { CONDITION_LABELS, formatDate, formatINR, productFallbackImage, resolveImageUrl } from '../utils/constants';
 import {
   Badge,
   Button,
@@ -51,7 +51,7 @@ export function ListingDetailPage() {
   });
 
   const listing = data?.listing;
-  const img = resolveImageUrl(listing?.imageUrl);
+  const img = listing ? resolveImageUrl(listing.imageUrl) || productFallbackImage(listing.category, listing.title) : undefined;
   const isOwner = Boolean(user && listing && (user.id === listing.sellerId || user.roles.includes('admin')));
   const canRelist = Boolean(
     user &&
@@ -141,14 +141,20 @@ export function ListingDetailPage() {
       </Link>
 
       <Card className="overflow-hidden grid md:grid-cols-12">
-        <div className="md:col-span-6 bg-gradient-to-br from-cream-200 via-mango-50 to-leaf-50 min-h-[260px] flex items-center justify-center">
-          {img ? (
-            <img src={img} alt={listing.title} className="h-full w-full object-cover" />
-          ) : (
-            <div className="text-center text-jamun-500/70 space-y-2 p-8">
-              <Tag className="h-14 w-14 mx-auto" />
-              <p className="text-xs font-bold uppercase tracking-wider">{listing.category}</p>
-            </div>
+        <div className="md:col-span-6 bg-cream-200 min-h-[280px] flex items-center justify-center overflow-hidden">
+          {img && (
+            <img
+              src={img}
+              alt={listing.title}
+              onError={(e) => {
+                const el = e.currentTarget;
+                if (!el.dataset.fallback) {
+                  el.dataset.fallback = '1';
+                  el.src = '/images/gift-hero.jpg';
+                }
+              }}
+              className="h-full w-full object-cover"
+            />
           )}
         </div>
 

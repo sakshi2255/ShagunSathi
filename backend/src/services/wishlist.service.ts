@@ -14,7 +14,64 @@ import type {
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import type { AuthContext } from '../utils/http.js';
 import { newId, nowIso, roundMoney } from '../utils/id.js';
+import { resolveGuestSession } from './guest.service.js';
 import { createNotification } from './notification.service.js';
+
+async function resolveActorForCelebration(
+  ev: CelebrationRecord,
+  auth: AuthContext | null,
+  guestAccessToken?: string,
+): Promise<{
+  actorId: string;
+  actorName: string;
+  guestRecordId?: string;
+}> {
+  const isHost = Boolean(auth && ev.hostId === auth.userId);
+  const isAdmin = Boolean(auth && auth.roles.includes('admin'));
+  const accessMode = ev.contributionAccess || 'open';
+
+  const guestData = await resolveGuestSession(ev.id, guestAccessToken);
+
+  if (accessMode === 'disabled') {
+    throw new ForbiddenError('Contributions and gift reservations are currently disabled by the host.');
+  }
+
+  if (isHost || isAdmin) {
+    return { actorId: auth!.userId, actorName: auth!.name };
+  }
+
+  if (accessMode === 'invited_only') {
+    if (!guestData) {
+      throw new ForbiddenError(
+        'This celebration only accepts reservations and contributions from approved invited guests.',
+      );
+    }
+    if (!guestData.guest.canContribute) {
+      throw new ForbiddenError('Contribution access is currently restricted for your invitation.');
+    }
+    return {
+      actorId: auth?.userId || `guest:${guestData.guest.id}`,
+      actorName: guestData.guest.fullName,
+      guestRecordId: guestData.guest.id,
+    };
+  }
+
+  // Open mode — require either signed-in user or verified guest session
+  if (ev.visibility === 'private' && !guestData) {
+    throw new ForbiddenError('Please verify your invitation to participate in this private celebration.');
+  }
+  if (auth) {
+    return { actorId: auth.userId, actorName: auth.name, guestRecordId: guestData?.guest.id };
+  }
+  if (guestData) {
+    return {
+      actorId: `guest:${guestData.guest.id}`,
+      actorName: guestData.guest.fullName,
+      guestRecordId: guestData.guest.id,
+    };
+  }
+  throw new ForbiddenError('Please sign in or verify your guest invitation to continue.');
+}
 
 export async function addWishlistItem(
   auth: AuthContext,
@@ -140,19 +197,22 @@ export async function getUserReservations(userId: string): Promise<ReservationRe
  * Guarantees duplicate reservation prevention even under concurrent requests!
  */
 export async function reserveWishlistItem(
-  auth: AuthContext,
+  auth: AuthContext | null,
   eventId: string,
   itemId: string,
   input: {
     linkedListingId?: string;
     note?: string;
     ttlHours?: number;
+    guestAccessToken?: string;
   },
 ): Promise<{ reservation: ReservationRecord; item: WishlistItemRecord }> {
   const { db } = getAdapters();
   const cfg = getConfig();
   const ev = await db.get<CelebrationRecord>(`EVENT#${eventId}`, 'DETAILS');
   if (!ev) throw new NotFoundError('Celebration not found.');
+
+  const actor = await resolveActorForCelebration(ev, auth, input.guestAccessToken);
 
   const item = await db.get<WishlistItemRecord>(`EVENT#${eventId}`, `ITEM#${itemId}`);
   if (!item) throw new NotFoundError('Wishlist item not found.');
@@ -180,7 +240,7 @@ export async function reserveWishlistItem(
   const reservation: ReservationRecord = {
     PK: `ITEM#${itemId}`,
     SK: `RESERVATION#${reservationId}`,
-    GSI1PK: `USER_RES#${auth.userId}`,
+    GSI1PK: `USER_RES#${actor.actorId}`,
     GSI1SK: `CREATED#${now}#${reservationId}`,
     GSI2PK: 'ENTITY#RESERVATION',
     GSI2SK: `STATUS#active#${expiresAt}`,
@@ -190,8 +250,8 @@ export async function reserveWishlistItem(
     eventTitle: ev.title,
     itemId,
     itemName: item.name,
-    guestId: auth.userId,
-    guestName: auth.name,
+    guestId: actor.actorId,
+    guestName: actor.actorName,
     linkedListingId: listing?.id,
     note: input.note,
     status: 'active',
@@ -207,8 +267,8 @@ export async function reserveWishlistItem(
       SK: `ITEM#${itemId}`,
       updates: {
         status: listing ? 'fulfilled' : 'reserved',
-        reservedBy: auth.userId,
-        reservedByName: auth.name,
+        reservedBy: actor.actorId,
+        reservedByName: actor.actorName,
         activeReservationId: reservationId,
         linkedListingId: listing?.id ?? item.linkedListingId,
       },
@@ -233,8 +293,8 @@ export async function reserveWishlistItem(
       SK: 'DETAILS',
       updates: {
         status: 'sold',
-        reservedBy: auth.userId,
-        reservedByName: auth.name,
+        reservedBy: actor.actorId,
+        reservedByName: actor.actorName,
         reservedForEventId: eventId,
         reservedForItemId: itemId,
       },
@@ -248,6 +308,20 @@ export async function reserveWishlistItem(
 
   await db.transactWrite(ops);
 
+  if (actor.guestRecordId) {
+    try {
+      await db.update(
+        `EVENT#${eventId}`,
+        `GUEST#${actor.guestRecordId}`,
+        {},
+        undefined,
+        { reservationCount: 1 },
+      );
+    } catch {
+      // non-fatal metric update
+    }
+  }
+
   const updatedItem = (await db.get<WishlistItemRecord>(`EVENT#${eventId}`, `ITEM#${itemId}`))!;
   const savedReservation = (await db.get<ReservationRecord>(`ITEM#${itemId}`, `RESERVATION#${reservationId}`))!;
 
@@ -255,16 +329,16 @@ export async function reserveWishlistItem(
     userId: ev.hostId,
     type: 'reservation_created',
     title: listing ? 'Wishlist gift fulfilled via marketplace!' : 'Gift reserved on your wishlist',
-    message: `${auth.name} ${listing ? 'fulfilled' : 'reserved'} "${item.name}" for ${ev.title}.`,
+    message: `${actor.actorName} ${listing ? 'fulfilled' : 'reserved'} "${item.name}" for ${ev.title}.`,
     link: `/celebrations/${ev.slug}`,
   });
 
-  if (listing && listing.sellerId !== auth.userId) {
+  if (listing && listing.sellerId !== actor.actorId) {
     await createNotification({
       userId: listing.sellerId,
       type: 'listing_sold',
       title: 'Your listing fulfilled a celebration wish!',
-      message: `${auth.name} claimed "${listing.title}" for ${ev.title}.`,
+      message: `${actor.actorName} claimed "${listing.title}" for ${ev.title}.`,
       link: `/marketplace/${listing.id}`,
     });
   }
@@ -393,13 +467,14 @@ export async function expireOverdueReservations(): Promise<{ expiredCount: numbe
  * Includes idempotency protection and prevents exceeding goal target.
  */
 export async function createContribution(
-  auth: AuthContext,
+  auth: AuthContext | null,
   eventId: string,
   itemId: string,
   input: {
     amount: number;
     message?: string;
     idempotencyKey?: string;
+    guestAccessToken?: string;
   },
 ): Promise<{ contribution: ContributionRecord; item: WishlistItemRecord; duplicate: boolean }> {
   const { db } = getAdapters();
@@ -418,6 +493,9 @@ export async function createContribution(
 
   const ev = await db.get<CelebrationRecord>(`EVENT#${eventId}`, 'DETAILS');
   if (!ev) throw new NotFoundError('Celebration not found.');
+
+  const actor = await resolveActorForCelebration(ev, auth, input.guestAccessToken);
+
   const item = await db.get<WishlistItemRecord>(`EVENT#${eventId}`, `ITEM#${itemId}`);
   if (!item) throw new NotFoundError('Wishlist item not found.');
   if (item.fulfilmentMode !== 'contribution' || !item.targetAmount) {
@@ -442,7 +520,7 @@ export async function createContribution(
   const contribution: ContributionRecord = {
     PK: `GOAL#${itemId}`,
     SK: `CONTRIBUTION#${contributionId}`,
-    GSI1PK: `USER_CONTRIB#${auth.userId}`,
+    GSI1PK: `USER_CONTRIB#${actor.actorId}`,
     GSI1SK: `CREATED#${now}#${contributionId}`,
     GSI2PK: 'ENTITY#CONTRIBUTION',
     GSI2SK: `EVENT#${eventId}#${contributionId}`,
@@ -452,8 +530,8 @@ export async function createContribution(
     eventTitle: ev.title,
     itemId,
     itemName: item.name,
-    contributorId: auth.userId,
-    contributorName: auth.name,
+    contributorId: actor.actorId,
+    contributorName: actor.actorName,
     amount,
     message: input.message,
     idempotencyKey: idemKey || `auto_${contributionId}`,
@@ -505,13 +583,27 @@ export async function createContribution(
 
   await db.transactWrite(ops);
 
+  if (actor.guestRecordId) {
+    try {
+      await db.update(
+        `EVENT#${eventId}`,
+        `GUEST#${actor.guestRecordId}`,
+        {},
+        undefined,
+        { contributionCount: 1, contributedTotal: amount },
+      );
+    } catch {
+      // non-fatal metric update
+    }
+  }
+
   const updatedItem = (await db.get<WishlistItemRecord>(`EVENT#${eventId}`, `ITEM#${itemId}`))!;
 
   await createNotification({
     userId: ev.hostId,
     type: 'contribution_received',
     title: `Simulated contribution of ₹${amount.toLocaleString('en-IN')}`,
-    message: `${auth.name} contributed toward "${item.name}" for ${ev.title} (${Math.round((newTotal / target) * 100)}% funded).`,
+    message: `${actor.actorName} contributed toward "${item.name}" for ${ev.title} (${Math.round((newTotal / target) * 100)}% funded).`,
     link: `/celebrations/${ev.slug}`,
   });
 

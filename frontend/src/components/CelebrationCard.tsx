@@ -1,30 +1,41 @@
 import { Link } from 'react-router-dom';
-import { CalendarDays, MapPin, ArrowRight } from 'lucide-react';
+import { CalendarDays, EyeOff, Globe2, Lock, MapPin, ArrowRight } from 'lucide-react';
 import type { Celebration } from '../types';
-import { categoryMeta, formatDate, resolveImageUrl } from '../utils/constants';
+import { categoryMeta, celebrationFallbackImage, formatDate, resolveImageUrl, VISIBILITY_META } from '../utils/constants';
 import { Badge, Card, ProgressBar } from './ui';
 
 export function CelebrationCard({ celebration }: { celebration: Celebration }) {
   const meta = categoryMeta(celebration.category);
-  const cover = resolveImageUrl(celebration.coverImageUrl);
+  const cover = resolveImageUrl(celebration.coverImageUrl) || celebrationFallbackImage(celebration.category);
   const summary = celebration.summary;
+  const vis = VISIBILITY_META[celebration.visibility] || VISIBILITY_META.public;
+  const VisIcon = celebration.visibility === 'private' ? Lock : celebration.visibility === 'unlisted' ? EyeOff : Globe2;
 
   return (
     <Link to={`/celebrations/${celebration.slug}`} className="block group">
       <Card hover className="overflow-hidden h-full flex flex-col">
-        <div className={`relative h-40 bg-gradient-to-br ${meta.gradient} flex items-center justify-center overflow-hidden`}>
-          {cover ? (
-            <img src={cover} alt={celebration.title} className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300" />
-          ) : (
-            <span className="text-5xl select-none drop-shadow-sm group-hover:scale-110 transition-transform duration-300">
-              {meta.emoji}
-            </span>
-          )}
-          <div className="absolute top-3 left-3 flex gap-1.5">
-            <Badge tone="cream" className="bg-white/90 backdrop-blur-sm border-white">
-              {meta.emoji} {meta.label}
+        <div className="relative h-44 bg-cream-200 overflow-hidden">
+          <img
+            src={cover}
+            alt={celebration.title}
+            loading="lazy"
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (!img.dataset.fallback) {
+                img.dataset.fallback = '1';
+                img.src = '/images/gift-hero.jpg';
+              }
+            }}
+            className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-ink/45 via-transparent to-transparent" />
+          <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+            <Badge tone="cream" className="bg-white/95 backdrop-blur-sm border-white shadow-sm">
+              {meta.label}
             </Badge>
-            {celebration.visibility === 'private' && <Badge tone="jamun">Private</Badge>}
+            <Badge tone={vis.tone} className="bg-white/95 backdrop-blur-sm shadow-sm">
+              <VisIcon className="h-3 w-3" /> {vis.label}
+            </Badge>
           </div>
           {celebration.isDemo && (
             <span className="absolute top-3 right-3 text-[10px] font-bold uppercase tracking-wider bg-ink/70 text-white px-2 py-0.5 rounded-full">

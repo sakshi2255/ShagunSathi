@@ -29,7 +29,25 @@ Authentication: `Authorization: Bearer <jwt_token>`
 | --- | --- | --- | --- |
 | GET | `/celebrations` | Optional | List public celebrations (`?category=&search=&hostId=me`) |
 | POST | `/celebrations` | Required | Create celebration with unique slug |
-| GET | `/celebrations/:idOrSlug` | Optional | Fetch celebration details, items, summary & contributions (private restricted to host/admin) |
+| GET | `/celebrations/:idOrSlug` | Optional | Fetch celebration details, items, summary & contributions. For `private` celebrations without host/admin/verified guest token, returns safe landing metadata only (`accessGranted: false`, empty `items`/`contributions`). Accepts `?invite=` and `X-Guest-Access-Token`. |
+| PATCH | `/celebrations/:eventId/access-settings` | Host/Admin | Update independent `visibility`, `contributionAccess`, `invitationLinkEnabled`, `welcomeMessage` |
+| POST | `/celebrations/:eventId/invitation-links/regenerate` | Host/Admin | Revoke old invitation token and issue a new non-guessable token |
+
+## Guest Management & Invitation Verification
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/celebrations/:eventId/guests` | Host/Admin | List & filter private guest list + host metrics (never exposed publicly) |
+| GET | `/celebrations/:eventId/guests/export` | Host/Admin | Export private guest list as formula-safe CSV |
+| POST | `/celebrations/:eventId/guests` | Host/Admin | Add an invited guest (prevents duplicate email/phone) |
+| POST | `/celebrations/:eventId/guests/bulk` | Host/Admin | Bulk import up to 200 guests |
+| PATCH | `/celebrations/:eventId/guests/:guestId` | Host/Admin | Edit guest details, status, or `canContribute` |
+| DELETE | `/celebrations/:eventId/guests/:guestId` | Host/Admin | Remove guest |
+| POST | `/celebrations/:eventId/guest-access` | Public (rate-limited) | Verify invitation locally via email/phone → issues scoped `X-Guest-Access-Token` (clearly marked `local_demo_verified`, no SMS/email sent). Generic denial avoids contact enumeration. |
+| GET | `/celebrations/:eventId/guest-access/me` | Guest Token | Check current guest verification session |
+| POST | `/celebrations/:eventId/access-requests` | Public (rate-limited) | Submit invitation request (Pending status; never auto-grants access) |
+| GET | `/celebrations/:eventId/access-requests` | Host/Admin | List access requests |
+| POST | `/celebrations/:eventId/access-requests/:requestId/approve` | Host/Admin | Approve request & add/update guest record |
+| POST | `/celebrations/:eventId/access-requests/:requestId/reject` | Host/Admin | Reject request |
 | PATCH | `/celebrations/:id` | Host/Admin | Update celebration metadata or status |
 | DELETE | `/celebrations/:id` | Host/Admin | Archive celebration (`?hard=true` deletes) |
 | POST | `/celebrations/:eventId/items` | Host/Admin | Add wishlist item or contribution goal |

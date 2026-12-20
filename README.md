@@ -12,7 +12,9 @@ Rather than treating wishlists, resale, and peer delivery as separate apps, Shag
 ## Core Features
 
 - **Role-Aware Authentication & Profiles:** Registration, login, JWT auth, `bcryptjs` password hashing, duplicate email protection, protected routes, RBAC (`host`, `guest`, `seller`, `traveller`, `admin`), and optional local demo login.
-- **Celebration Management:** Create, edit, archive, and share celebrations via unique slugs with public/private visibility and live progress summaries.
+- **Celebration Management & Privacy Controls:** Create, edit, archive, and share celebrations via unique slugs with **three visibility modes (`Public`, `Unlisted`, `Private`)** and **independent contribution access controls (`Open`, `Invited Guests Only`, `Disabled`)**.
+- **Private Guest List & Invitation Verification:** Host-only guest list (individual add, bulk CSV import, formula-safe CSV export, search/filter, access & contribution tracking), shareable/revocable invitation links, native Web Share API, mobile-first guest verification gate (clearly labeled **local demo verification** — no paid SMS/email OTP), and an **Access Requests** approval/rejection workflow. Guest emails/phones are never exposed publicly.
+- **Photorealistic Local Imagery:** Optimized locally stored photographs (`frontend/public/images/`) with lazy loading, fallbacks, and honest attribution in [docs/image-attribution.md](docs/image-attribution.md).
 - **Collaborative Wishlists & Atomic Duplicate Prevention:** Transactional reservation workflow prevents two guests from reserving the same gift — verified with concurrent `Promise.all` tests returning strictly `[201, 409]`. Supports reservation release and expiry logic.
 - **Simulated Group Contributions:** Goal progress tracking, target caps, optimistic concurrency, and `Idempotency-Key` protection. Clearly labeled **Simulated / Demo** (no real payment gateway).
 - **Pre-owned & New Marketplace:** Create, search, filter, sort, upload images, reserve, mark sold (double-sell prevented), and **relist after celebrations**.
