@@ -74,8 +74,8 @@ export function getConfig(): AppConfig {
       ? ''
       : 'shagunsaathi-local-dev-secret-change-in-production-min32chars');
 
-  if (!jwtSecret) {
-    throw new Error('JWT_SECRET must be set in production environment.');
+  if (!jwtSecret || (appEnv === 'production' && jwtSecret.length < 32)) {
+    throw new Error('JWT_SECRET must be set to a random string of at least 32 characters in production.');
   }
 
   const corsOrigins = (
@@ -97,7 +97,11 @@ export function getConfig(): AppConfig {
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
     corsOrigins,
     reservationTtlHours: Math.max(1, Number(process.env.RESERVATION_TTL_HOURS || 24)),
-    demoMode: (process.env.DEMO_MODE ?? 'true').toLowerCase() !== 'false',
+    // Default DEMO_MODE to false in production unless explicitly enabled
+    demoMode:
+      process.env.DEMO_MODE !== undefined
+        ? process.env.DEMO_MODE.toLowerCase() === 'true'
+        : appEnv !== 'production',
     maxUploadSizeBytes: Math.max(1, Number(process.env.MAX_UPLOAD_SIZE_MB || 5)) * 1024 * 1024,
     rateLimitWindowMs: Math.max(1000, Number(process.env.RATE_LIMIT_WINDOW_MS || 60000)),
     rateLimitMaxRequests: Math.max(10, Number(process.env.RATE_LIMIT_MAX_REQUESTS || 180)),

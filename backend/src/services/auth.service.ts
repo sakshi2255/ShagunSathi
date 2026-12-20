@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { getAdapters } from '../adapters/index.js';
+import { getConfig } from '../config/env.js';
 import { signToken } from '../middleware/auth.js';
 import type { PublicUser, UserRecord, UserRole } from '../types/models.js';
 import { ConflictError, NotFoundError, UnauthorizedError } from '../utils/errors.js';
@@ -82,6 +83,9 @@ export async function loginUser(input: {
   });
   const record = matches[0];
   if (!record) {
+    throw new UnauthorizedError('Invalid email or password.');
+  }
+  if (record.isDemo && !getConfig().demoMode) {
     throw new UnauthorizedError('Invalid email or password.');
   }
   const ok = await bcrypt.compare(input.password, record.passwordHash);

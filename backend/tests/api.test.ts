@@ -734,4 +734,31 @@ describe('ShagunSaathi Backend Integration & Concurrency Tests', () => {
     assert.equal(regen.status, 201);
     assert.notEqual(regen.data.invitationToken, oldToken);
   });
+
+  it('10. AWS Pre-deployment Guards: DEMO_MODE=false blocks demo login & S3 key prefix normalization', async () => {
+    const { S3StorageAdapter } = await import('../src/adapters/s3Storage.adapter.js');
+    const s3 = new S3StorageAdapter('ap-south-1', 'test-bucket');
+    assert.equal(s3.getPublicUrl('img_abc.png'), '/api/uploads/img_abc.png');
+    assert.equal(s3.getPublicUrl('uploads/img_abc.png'), '/api/uploads/img_abc.png');
+
+    // Seed an isDemo user and confirm login is rejected when DEMO_MODE=false
+    const reg = await callApi('POST', '/api/auth/register', {
+      body: { name: 'Demo Account Test', email: 'demo-guard@test.local', password: 'Password123' },
+    });
+    assert.equal(reg.status, 201);
+    const { getAdapters } = await import('../src/adapters/index.js');
+    await getAdapters().db.update(`USER#${reg.data.user.id}`, 'PROFILE', { isDemo: true });
+
+    const prevDemo = process.env.DEMO_MODE;
+    process.env.DEMO_MODE = 'false';
+    try {
+      const blocked = await callApi('POST', '/api/auth/login', {
+        body: { email: 'demo-guard@test.local', password: 'Password123' },
+      });
+      assert.equal(blocked.status, 401);
+    } finally {
+      if (prevDemo === undefined) delete process.env.DEMO_MODE;
+      else process.env.DEMO_MODE = prevDemo;
+    }
+  });
 });

@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  ShagunSaathi — Winter Hacks 2026 (AWS-Ready Serverless Template).
+  ShagunSaathi — Winter Hacks 2026 (AWS-Ready Serverless Template, Audited).
   DO NOT DEPLOY until the zero-cost deployment gate is satisfied for ap-south-1.
   No NAT Gateways, Load Balancers, RDS, EC2, or paid logging/tracing are included.
 
@@ -14,11 +14,20 @@ Parameters:
     Type: String
     NoEcho: true
     MinLength: 32
-    Description: Strong random JWT signing secret (never commit to git).
+    Description: Strong random JWT signing secret (min 32 chars; never commit to git).
   CorsOrigins:
     Type: String
-    Default: http://localhost:5173
-    Description: Comma-separated allowed CORS origins for the frontend.
+    Default: http://localhost:5173,http://127.0.0.1:5173
+    Description: >
+      Comma-separated allowed origins (no trailing slashes).
+      For Amplify hosting, append https://main.<app-id>.amplifyapp.com.
+  DemoMode:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: >
+      Controls whether seeded isDemo accounts are allowed to sign in.
+      MUST remain 'false' for public production deployments.
   EnableExpirySchedule:
     Type: String
     Default: 'false'
@@ -30,7 +39,9 @@ Conditions:
 
 Globals:
   Function:
-    Runtime: nodejs20.x
+    # Upgraded from deprecated nodejs20.x (EOL Apr 2026) to supported LTS nodejs24.x (EOL Apr 2028).
+    # Both handlers use pure async/await Promise returns (no legacy callback/context methods).
+    Runtime: nodejs24.x
     Architectures: [arm64]
     MemorySize: 256
     Timeout: 15
@@ -48,7 +59,13 @@ Resources:
       CorsConfiguration:
         AllowOrigins: !Split [',', !Ref CorsOrigins]
         AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
-        AllowHeaders: [Content-Type, Authorization, Idempotency-Key]
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - Idempotency-Key
+          - X-Guest-Access-Token
+        AllowCredentials: false
+        MaxAge: 600
       Tags:
         Project: ShagunSaathi
 
@@ -105,6 +122,13 @@ Resources:
     Type: AWS::S3::Bucket
     Properties:
       BucketName: !Sub shagunsaathi-uploads-${AWS::AccountId}-${AWS::Region}-${StageName}
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -130,8 +154,11 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub shagunsaathi-api-${StageName}
-      CodeUri: ../backend/dist/
-      Handler: handlers/api.handler
+      # CodeUri points to backend/ so SAM includes package.json ("type": "module") and production node_modules.
+      # backend/.samignore excludes src/, tests/, .data/, *.ts, *.map, and .env*.
+      # Run `npm --prefix backend run build` before `sam build`.
+      CodeUri: ../backend/
+      Handler: dist/handlers/api.handler
       Environment:
         Variables:
           APP_ENV: production
@@ -141,7 +168,7 @@ Resources:
           S3_BUCKET_NAME: !Ref ShagunSaathiUploadsBucket
           JWT_SECRET: !Ref JwtSecret
           CORS_ORIGINS: !Ref CorsOrigins
-          DEMO_MODE: 'true'
+          DEMO_MODE: !Ref DemoMode
           RESERVATION_TTL_HOURS: '24'
       Policies:
         - Statement:
@@ -158,7 +185,7 @@ Resources:
               Resource:
                 - !GetAtt ShagunSaathiDataTable.Arn
                 - !Sub ${ShagunSaathiDataTable.Arn}/index/*
-            - Sid: LeastPrivilegeS3
+            - Sid: LeastPrivilegeS3UploadsPrefix
               Effect: Allow
               Action:
                 - s3:GetObject
@@ -166,6 +193,7 @@ Resources:
                 - s3:DeleteObject
               Resource: !Sub ${ShagunSaathiUploadsBucket.Arn}/uploads/*
       Events:
+        # Matches all 59 backend routes under /api/... including GET /api/health
         ApiProxy:
           Type: HttpApi
           Properties:
@@ -186,8 +214,8 @@ Resources:
     Condition: ShouldEnableExpirySchedule
     Properties:
       FunctionName: !Sub shagunsaathi-expiry-${StageName}
-      CodeUri: ../backend/dist/
-      Handler: handlers/expiry.handler
+      CodeUri: ../backend/
+      Handler: dist/handlers/expiry.handler
       Environment:
         Variables:
           APP_ENV: production
@@ -204,11 +232,12 @@ Resources:
                 - dynamodb:TransactWriteItems
               Resource: !GetAtt ShagunSaathiDataTable.Arn
       Events:
-        HourlySchedule:
+        ExpirySchedule:
           Type: Schedule
           Properties:
             Schedule: rate(6 hours)
             Enabled: true
+    DependsOn: ExpiryFunctionLogGroup
 
 Outputs:
   HttpApiUrl:
@@ -218,5 +247,5 @@ Outputs:
     Description: DynamoDB single-table name.
     Value: !Ref ShagunSaathiDataTable
   UploadsBucketName:
-    Description: Private S3 bucket for image uploads.
+    Description: Private S3 bucket for image uploads (uploads/* prefix).
     Value: !Ref ShagunSaathiUploadsBucket

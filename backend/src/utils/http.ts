@@ -43,19 +43,23 @@ export interface HttpRequest {
 }
 
 export function buildCorsHeaders(origin?: string, allowedOrigins: string[] = []): Record<string, string> {
-  const allowOrigin =
-    origin && (allowedOrigins.includes('*') || allowedOrigins.includes(origin))
-      ? origin
-      : allowedOrigins[0] || '*';
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
+  const allowsWildcard = allowedOrigins.includes('*');
+  const isAllowed = Boolean(origin && allowedOrigins.includes(origin));
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,Idempotency-Key,X-Guest-Access-Token',
-    'Access-Control-Allow-Credentials': 'true',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
+    Vary: 'Origin',
   };
+  if (isAllowed && origin) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Credentials'] = 'true';
+  } else if (allowsWildcard) {
+    headers['Access-Control-Allow-Origin'] = '*';
+  }
+  return headers;
 }
 
 export function jsonResponse(

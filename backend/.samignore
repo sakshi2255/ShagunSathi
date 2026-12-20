@@ -1,0 +1,9 @@
+# Exclude development-only, test, and local runtime files from Lambda package
+src/
+tests/
+.data/
+tsconfig.json
+*.ts
+*.map
+*.log
+.env*
