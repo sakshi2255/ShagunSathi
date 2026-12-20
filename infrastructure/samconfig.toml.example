@@ -1,0 +1,13 @@
+# Copy to samconfig.toml ONLY after completing the zero-cost deployment gate
+# and configuring a non-root least-privilege IAM deployer profile.
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "shagunsaathi-dev"
+region = "ap-south-1"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+fail_on_empty_changeset = false
+parameter_overrides = "StageName=dev EnableExpirySchedule=false CorsOrigins=http://localhost:5173 JwtSecret=REPLACE_WITH_32_PLUS_CHAR_RANDOM_SECRET"
+tags = "Project=ShagunSaathi Competition=WinterHacks2026"

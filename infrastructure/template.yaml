@@ -1,0 +1,222 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  ShagunSaathi — Winter Hacks 2026 (AWS-Ready Serverless Template).
+  DO NOT DEPLOY until the zero-cost deployment gate is satisfied for ap-south-1.
+  No NAT Gateways, Load Balancers, RDS, EC2, or paid logging/tracing are included.
+
+Parameters:
+  StageName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Strong random JWT signing secret (never commit to git).
+  CorsOrigins:
+    Type: String
+    Default: http://localhost:5173
+    Description: Comma-separated allowed CORS origins for the frontend.
+  EnableExpirySchedule:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Keep false unless EventBridge zero-cost eligibility is verified.
+
+Conditions:
+  ShouldEnableExpirySchedule: !Equals [!Ref EnableExpirySchedule, 'true']
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 15
+    Tracing: PassThrough
+    Tags:
+      Project: ShagunSaathi
+      Competition: WinterHacks2026
+      ManagedBy: SAM
+
+Resources:
+  ShagunSaathiHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: !Sub shagunsaathi-api-${StageName}
+      CorsConfiguration:
+        AllowOrigins: !Split [',', !Ref CorsOrigins]
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+        AllowHeaders: [Content-Type, Authorization, Idempotency-Key]
+      Tags:
+        Project: ShagunSaathi
+
+  ShagunSaathiDataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ShagunSaathiData-${StageName}
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      Tags:
+        - Key: Project
+          Value: ShagunSaathi
+        - Key: CostProfile
+          Value: FreeTierCandidate
+
+  ShagunSaathiUploadsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub shagunsaathi-uploads-${AWS::AccountId}-${AWS::Region}-${StageName}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireIncompleteMultipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 3
+      Tags:
+        - Key: Project
+          Value: ShagunSaathi
+
+  ApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/shagunsaathi-api-${StageName}
+      RetentionInDays: 7
+
+  ShagunSaathiApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub shagunsaathi-api-${StageName}
+      CodeUri: ../backend/dist/
+      Handler: handlers/api.handler
+      Environment:
+        Variables:
+          APP_ENV: production
+          DATABASE_PROVIDER: dynamodb
+          STORAGE_PROVIDER: s3
+          DYNAMODB_TABLE_NAME: !Ref ShagunSaathiDataTable
+          S3_BUCKET_NAME: !Ref ShagunSaathiUploadsBucket
+          JWT_SECRET: !Ref JwtSecret
+          CORS_ORIGINS: !Ref CorsOrigins
+          DEMO_MODE: 'true'
+          RESERVATION_TTL_HOURS: '24'
+      Policies:
+        - Statement:
+            - Sid: LeastPrivilegeDynamoDB
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+                - dynamodb:Scan
+                - dynamodb:TransactWriteItems
+              Resource:
+                - !GetAtt ShagunSaathiDataTable.Arn
+                - !Sub ${ShagunSaathiDataTable.Arn}/index/*
+            - Sid: LeastPrivilegeS3
+              Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+                - s3:DeleteObject
+              Resource: !Sub ${ShagunSaathiUploadsBucket.Arn}/uploads/*
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShagunSaathiHttpApi
+            Path: /api/{proxy+}
+            Method: ANY
+    DependsOn: ApiFunctionLogGroup
+
+  ExpiryFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: ShouldEnableExpirySchedule
+    Properties:
+      LogGroupName: !Sub /aws/lambda/shagunsaathi-expiry-${StageName}
+      RetentionInDays: 7
+
+  ShagunSaathiExpiryFunction:
+    Type: AWS::Serverless::Function
+    Condition: ShouldEnableExpirySchedule
+    Properties:
+      FunctionName: !Sub shagunsaathi-expiry-${StageName}
+      CodeUri: ../backend/dist/
+      Handler: handlers/expiry.handler
+      Environment:
+        Variables:
+          APP_ENV: production
+          DATABASE_PROVIDER: dynamodb
+          DYNAMODB_TABLE_NAME: !Ref ShagunSaathiDataTable
+      Policies:
+        - Statement:
+            - Sid: ExpiryDynamoDBAccess
+              Effect: Allow
+              Action:
+                - dynamodb:Scan
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+                - dynamodb:TransactWriteItems
+              Resource: !GetAtt ShagunSaathiDataTable.Arn
+      Events:
+        HourlySchedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(6 hours)
+            Enabled: true
+
+Outputs:
+  HttpApiUrl:
+    Description: API Gateway HTTP API endpoint URL (only populated after an authorized deployment).
+    Value: !Sub https://${ShagunSaathiHttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  DynamoDbTableName:
+    Description: DynamoDB single-table name.
+    Value: !Ref ShagunSaathiDataTable
+  UploadsBucketName:
+    Description: Private S3 bucket for image uploads.
+    Value: !Ref ShagunSaathiUploadsBucket
