@@ -156,6 +156,19 @@ export function HostGuestListPanel({
     }
   };
 
+  const handleRevokeGuest = async (guest: GuestRecord) => {
+    try {
+      await apiRequest(`/celebrations/${celebration.id}/guests/${guest.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'rejected', canContribute: false }),
+      });
+      toast.success(`Access revoked for ${guest.fullName}`);
+      await refresh();
+    } catch (err) {
+      toast.error('Revoke failed', err instanceof Error ? err.message : undefined);
+    }
+  };
+
   const handleRemove = async (guest: GuestRecord) => {
     try {
       await apiRequest(`/celebrations/${celebration.id}/guests/${guest.id}`, { method: 'DELETE' });
@@ -295,6 +308,16 @@ export function HostGuestListPanel({
                     >
                       Edit
                     </button>
+                    {g.status !== 'rejected' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokeGuest(g)}
+                        className="text-mango-700 font-semibold hover:underline px-1.5"
+                        title="Revoke access"
+                      >
+                        Revoke
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleRemove(g)}

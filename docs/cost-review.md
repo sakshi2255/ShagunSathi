@@ -4,6 +4,17 @@
 >
 > **No AWS resources have been created, modified, or upgraded.**
 
+## AWS Implementation & Verification Matrix (Exact Status)
+
+| Component | Implemented in Source | Configured in SAM / Env | Running Locally | Actually Deployed & Verified |
+| --- | --- | --- | --- | --- |
+| API Gateway HTTP API | ✅ Contract (`ApiGatewayV2Event`) | ✅ `infrastructure/template.yaml` | Local Node HTTP wrapper (`localServer.ts`) | ❌ No |
+| AWS Lambda (`handlers/api.ts`) | ✅ Yes | ✅ `nodejs20.x`, `arm64`, 256 MB | Local process invokes same handler | ❌ No |
+| DynamoDB (`ShagunSaathiData`) | ✅ `DynamoDbAdapter` | ✅ `PAY_PER_REQUEST`, 2 GSIs, TTL | `DATABASE_PROVIDER=local` (mutex JSON store) | ❌ No |
+| Amazon S3 (`UploadsBucket`) | ✅ `S3StorageAdapter` | ✅ Private bucket, lifecycle cleanup | `STORAGE_PROVIDER=local` (filesystem) | ❌ No |
+| EventBridge Expiry (`handlers/expiry.ts`) | ✅ Yes | Disabled by default (`EnableExpirySchedule='false'`) | Manual admin route only | ❌ No |
+| CloudWatch Logs | N/A | ✅ 7-day retention | Console stdout | ❌ No |
+
 ## Environment Check Findings (2026-12-20)
 
 | Check | Result | Impact |
