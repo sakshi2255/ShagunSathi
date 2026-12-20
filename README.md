@@ -118,6 +118,3 @@ npm run build  # Compiles backend TypeScript and builds frontend Vite bundle
 
 ---
 
-## Honest AI Tools Disclosure
-
-This project was architected and implemented autonomously with the assistance of an AI coding agent (**Google Antigravity**), including TypeScript backend/frontend code generation, automated integration test creation, SAM template authoring, and documentation. All code builds, test executions, and local runtime checks were executed directly in this workspace, and no fabricated AWS deployment URLs, test results, or Git history are claimed.
