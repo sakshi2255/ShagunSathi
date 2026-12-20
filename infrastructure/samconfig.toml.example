@@ -7,10 +7,14 @@ stack_name = "shagunsaathi-dev"
 region = "ap-south-1"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
-resolve_s3 = true
+# Use a dedicated, pre-created artifact bucket scoped in deployer-policy.corrected.json
+# instead of resolve_s3=true (which requires extra permissions to bootstrap aws-sam-cli-managed-default).
+resolve_s3 = false
+s3_bucket = "shagunsaathi-sam-artifacts-<ACCOUNT_ID>-ap-south-1"
+s3_prefix = "shagunsaathi-dev"
 fail_on_empty_changeset = false
-# For Amplify hosting, append https://main.<app-id>.amplifyapp.com to CorsOrigins.
+# For Amplify hosting, append https://main.<app-id>.amplifyapp.com to CorsOrigins (no trailing slash).
 # Keep DemoMode=false for public deployments so seeded demo accounts cannot sign in.
 # Keep EnableExpirySchedule=false unless EventBridge zero-cost eligibility is verified.
-parameter_overrides = "StageName=dev DemoMode=false EnableExpirySchedule=false CorsOrigins=http://localhost:5173,http://127.0.0.1:5173 JwtSecret=REPLACE_WITH_32_PLUS_CHAR_RANDOM_SECRET"
+parameter_overrides = "StageName=dev DemoMode=false EnableExpirySchedule=false CorsOrigins=http://localhost:5173,http://127.0.0.1:5173 LambdaPermissionsBoundaryArn=arn:aws:iam::<ACCOUNT_ID>:policy/ShagunSaathiLambdaBoundary JwtSecret=REPLACE_WITH_32_PLUS_CHAR_RANDOM_SECRET"
 tags = "Project=ShagunSaathi Competition=WinterHacks2026"

@@ -760,5 +760,15 @@ describe('ShagunSaathi Backend Integration & Concurrency Tests', () => {
       if (prevDemo === undefined) delete process.env.DEMO_MODE;
       else process.env.DEMO_MODE = prevDemo;
     }
+
+    // Verify CORS headers match template.yaml (AllowCredentials=false, X-Guest-Access-Token allowed, disallowed origin omitted)
+    const { buildCorsHeaders } = await import('../src/utils/http.js');
+    const allowedCors = buildCorsHeaders('https://main.example.amplifyapp.com', ['https://main.example.amplifyapp.com']);
+    assert.equal(allowedCors['Access-Control-Allow-Origin'], 'https://main.example.amplifyapp.com');
+    assert.equal(allowedCors['Access-Control-Allow-Credentials'], undefined);
+    assert.match(allowedCors['Access-Control-Allow-Headers'], /X-Guest-Access-Token/);
+    const deniedCors = buildCorsHeaders('https://evil.example.com', ['https://main.example.amplifyapp.com']);
+    assert.equal(deniedCors['Access-Control-Allow-Origin'], undefined);
+    assert.equal(deniedCors['Access-Control-Allow-Credentials'], undefined);
   });
 });

@@ -10,6 +10,7 @@
     "dev": "node scripts/dev.mjs",
     "seed": "npm --prefix backend run seed",
     "build:backend": "npm --prefix backend run build",
+    "package:lambda": "npm --prefix backend run package:lambda",
     "build:frontend": "npm --prefix frontend run build",
     "build": "npm run build:backend && npm run build:frontend",
     "test:backend": "npm --prefix backend test",

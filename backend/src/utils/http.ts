@@ -55,7 +55,6 @@ export function buildCorsHeaders(origin?: string, allowedOrigins: string[] = [])
   };
   if (isAllowed && origin) {
     headers['Access-Control-Allow-Origin'] = origin;
-    headers['Access-Control-Allow-Credentials'] = 'true';
   } else if (allowsWildcard) {
     headers['Access-Control-Allow-Origin'] = '*';
   }

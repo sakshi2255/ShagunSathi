@@ -33,9 +33,17 @@ Parameters:
     Default: 'false'
     AllowedValues: ['true', 'false']
     Description: Keep false unless EventBridge zero-cost eligibility is verified.
+  LambdaPermissionsBoundaryArn:
+    Type: String
+    Default: ''
+    Description: >
+      Optional (RECOMMENDED) IAM Permissions Boundary ARN, e.g.
+      arn:aws:iam::<ACCOUNT_ID>:policy/ShagunSaathiLambdaBoundary.
+      Required when deploying with deployer-policy.corrected.json.
 
 Conditions:
   ShouldEnableExpirySchedule: !Equals [!Ref EnableExpirySchedule, 'true']
+  HasPermissionsBoundary: !Not [!Equals [!Ref LambdaPermissionsBoundaryArn, '']]
 
 Globals:
   Function:
@@ -154,11 +162,12 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub shagunsaathi-api-${StageName}
-      # CodeUri points to backend/ so SAM includes package.json ("type": "module") and production node_modules.
-      # backend/.samignore excludes src/, tests/, .data/, *.ts, *.map, and .env*.
-      # Run `npm --prefix backend run build` before `sam build`.
-      CodeUri: ../backend/
-      Handler: dist/handlers/api.handler
+      # CodeUri points to the clean staged directory built by `npm run package:lambda`.
+      # Contains ONLY compiled runtime JS (no src/, tests/, .data/, *.map, .env*, localServer.js, scripts/),
+      # plus stripped package.json ("type": "module") and package-lock.json.
+      CodeUri: ../backend/.lambda-dist/
+      Handler: handlers/api.handler
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref LambdaPermissionsBoundaryArn, !Ref AWS::NoValue]
       Environment:
         Variables:
           APP_ENV: production
@@ -214,8 +223,9 @@ Resources:
     Condition: ShouldEnableExpirySchedule
     Properties:
       FunctionName: !Sub shagunsaathi-expiry-${StageName}
-      CodeUri: ../backend/
-      Handler: dist/handlers/expiry.handler
+      CodeUri: ../backend/.lambda-dist/
+      Handler: handlers/expiry.handler
+      PermissionsBoundary: !If [HasPermissionsBoundary, !Ref LambdaPermissionsBoundaryArn, !Ref AWS::NoValue]
       Environment:
         Variables:
           APP_ENV: production

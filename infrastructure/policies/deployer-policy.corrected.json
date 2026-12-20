@@ -11,13 +11,11 @@
         "cloudformation:DescribeStackEvents",
         "cloudformation:DescribeStackResources",
         "cloudformation:GetTemplate",
-        "cloudformation:GetTemplateSummary",
         "cloudformation:ListStackResources",
         "cloudformation:CreateChangeSet",
         "cloudformation:DescribeChangeSet",
         "cloudformation:ExecuteChangeSet",
-        "cloudformation:DeleteChangeSet",
-        "cloudformation:ValidateTemplate"
+        "cloudformation:DeleteChangeSet"
       ],
       "Resource": "arn:aws:cloudformation:ap-south-1:<ACCOUNT_ID>:stack/shagunsaathi-*/*"
     },
@@ -29,14 +27,6 @@
         "cloudformation:GetTemplateSummary"
       ],
       "Resource": "*"
-    },
-    {
-      "Sid": "CloudFormationDeleteOptionalCleanup",
-      "Effect": "Allow",
-      "Action": [
-        "cloudformation:DeleteStack"
-      ],
-      "Resource": "arn:aws:cloudformation:ap-south-1:<ACCOUNT_ID>:stack/shagunsaathi-*/*"
     },
     {
       "Sid": "LambdaDeployScoped",
@@ -52,8 +42,7 @@
         "lambda:RemovePermission",
         "lambda:TagResource",
         "lambda:UntagResource",
-        "lambda:ListTags",
-        "lambda:DeleteFunction"
+        "lambda:ListTags"
       ],
       "Resource": "arn:aws:lambda:ap-south-1:<ACCOUNT_ID>:function:shagunsaathi-*"
     },
@@ -68,13 +57,12 @@
         "dynamodb:DescribeTimeToLive",
         "dynamodb:TagResource",
         "dynamodb:UntagResource",
-        "dynamodb:ListTagsOfResource",
-        "dynamodb:DeleteTable"
+        "dynamodb:ListTagsOfResource"
       ],
       "Resource": "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/ShagunSaathiData-*"
     },
     {
-      "Sid": "S3AppUploadsBucketScoped",
+      "Sid": "S3AppUploadsBucketConfigOnly",
       "Effect": "Allow",
       "Action": [
         "s3:CreateBucket",
@@ -89,34 +77,22 @@
         "s3:PutBucketTagging",
         "s3:GetBucketTagging",
         "s3:GetBucketLocation",
-        "s3:ListBucket",
-        "s3:DeleteBucket"
+        "s3:ListBucket"
       ],
       "Resource": "arn:aws:s3:::shagunsaathi-uploads-<ACCOUNT_ID>-ap-south-1-*"
     },
     {
-      "Sid": "S3AppUploadsObjectsScoped",
-      "Effect": "Allow",
-      "Action": [
-        "s3:PutObject",
-        "s3:GetObject",
-        "s3:DeleteObject"
-      ],
-      "Resource": "arn:aws:s3:::shagunsaathi-uploads-<ACCOUNT_ID>-ap-south-1-*/uploads/*"
-    },
-    {
-      "Sid": "S3SamArtifactBucketScoped",
+      "Sid": "S3ExplicitSamArtifactBucketOnly",
       "Effect": "Allow",
       "Action": [
         "s3:GetBucketLocation",
         "s3:ListBucket",
         "s3:PutObject",
-        "s3:GetObject",
-        "s3:DeleteObject"
+        "s3:GetObject"
       ],
       "Resource": [
-        "arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*",
-        "arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*/*"
+        "arn:aws:s3:::shagunsaathi-sam-artifacts-<ACCOUNT_ID>-ap-south-1",
+        "arn:aws:s3:::shagunsaathi-sam-artifacts-<ACCOUNT_ID>-ap-south-1/*"
       ]
     },
     {
@@ -143,7 +119,6 @@
       "Action": [
         "logs:CreateLogGroup",
         "logs:PutRetentionPolicy",
-        "logs:DeleteLogGroup",
         "logs:TagResource",
         "logs:UntagResource",
         "logs:ListTagsForResource"
@@ -162,15 +137,34 @@
       "Resource": "arn:aws:logs:ap-south-1:<ACCOUNT_ID>:*"
     },
     {
-      "Sid": "IamLambdaExecutionRoleLifecycle",
+      "Sid": "IamCreateRoleWithBoundaryRequired",
       "Effect": "Allow",
       "Action": [
         "iam:CreateRole",
-        "iam:DeleteRole",
-        "iam:GetRole",
         "iam:PutRolePolicy",
+        "iam:PutRolePermissionsBoundary"
+      ],
+      "Resource": "arn:aws:iam::<ACCOUNT_ID>:role/shagunsaathi-*",
+      "Condition": {
+        "ArnEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::<ACCOUNT_ID>:policy/ShagunSaathiLambdaBoundary"
+        }
+      }
+    },
+    {
+      "Sid": "IamDenyBoundaryRemoval",
+      "Effect": "Deny",
+      "Action": [
+        "iam:DeleteRolePermissionsBoundary"
+      ],
+      "Resource": "arn:aws:iam::<ACCOUNT_ID>:role/shagunsaathi-*"
+    },
+    {
+      "Sid": "IamRoleReadAndTag",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
         "iam:GetRolePolicy",
-        "iam:DeleteRolePolicy",
         "iam:ListRolePolicies",
         "iam:ListAttachedRolePolicies",
         "iam:TagRole",

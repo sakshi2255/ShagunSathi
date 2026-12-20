@@ -1,0 +1,32 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OptionalCleanupStackDelete",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DeleteStack"
+      ],
+      "Resource": "arn:aws:cloudformation:ap-south-1:<ACCOUNT_ID>:stack/shagunsaathi-*/*"
+    },
+    {
+      "Sid": "OptionalCleanupResources",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:DeleteFunction",
+        "dynamodb:DeleteTable",
+        "s3:DeleteBucket",
+        "logs:DeleteLogGroup",
+        "iam:DeleteRole",
+        "iam:DeleteRolePolicy"
+      ],
+      "Resource": [
+        "arn:aws:lambda:ap-south-1:<ACCOUNT_ID>:function:shagunsaathi-*",
+        "arn:aws:dynamodb:ap-south-1:<ACCOUNT_ID>:table/ShagunSaathiData-*",
+        "arn:aws:s3:::shagunsaathi-uploads-<ACCOUNT_ID>-ap-south-1-*",
+        "arn:aws:logs:ap-south-1:<ACCOUNT_ID>:log-group:/aws/lambda/shagunsaathi-*",
+        "arn:aws:iam::<ACCOUNT_ID>:role/shagunsaathi-*"
+      ]
+    }
+  ]
+}

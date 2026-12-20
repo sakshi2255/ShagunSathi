@@ -6,6 +6,7 @@ node_modules/
 dist/
 build/
 backend/dist/
+backend/.lambda-dist/
 frontend/dist/
 .aws-sam/
 *.tsbuildinfo

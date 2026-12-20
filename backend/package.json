@@ -8,10 +8,18 @@
     "dev": "tsx watch src/localServer.ts",
     "start": "node dist/localServer.js",
     "build": "tsc -p tsconfig.json",
+    "package:lambda": "npm run build && node ../scripts/package-lambda.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "seed": "tsx src/scripts/seed.ts",
     "test": "tsx --test tests/api.test.ts"
   },
+  "files": [
+    "dist/**/*.js",
+    "!dist/**/*.map",
+    "!dist/localServer.js",
+    "!dist/scripts/**",
+    "package.json"
+  ],
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.717.0",
     "@aws-sdk/client-s3": "^3.717.0",
