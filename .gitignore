@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.npm-cache/
+
+# Build outputs
+dist/
+build/
+backend/dist/
+frontend/dist/
+.aws-sam/
+
+# Local runtime data & uploads
+backend/.data/
+*.db
+*.sqlite
+
+# Environment & secrets — NEVER commit these
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+aws-credentials*
+samconfig.toml
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editor & OS
+.DS_Store
+Thumbs.db
+.idea/
+.dist/
